@@ -1,0 +1,36 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: research
+      POSTGRES_USER: research
+      POSTGRES_PASSWORD: ${RESEARCH_POSTGRES_PASSWORD:?set RESEARCH_POSTGRES_PASSWORD}
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - vector-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U research -d research"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  workbench:
+    build: .
+    environment:
+      RESEARCH_DATABASE_URL: postgresql://research:${RESEARCH_POSTGRES_PASSWORD}@postgres:5432/research
+      RESEARCH_WORKBENCH_TOKEN: ${RESEARCH_WORKBENCH_TOKEN:-}
+      RESEARCH_WORKBENCH_RATE_LIMIT: ${RESEARCH_WORKBENCH_RATE_LIMIT:-120}
+      MIMO_API_KEY: ${MIMO_API_KEY:-}
+    ports:
+      - "127.0.0.1:8765:8765"
+    volumes:
+      - workbench-data:/app/output
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  vector-data:
+  workbench-data:

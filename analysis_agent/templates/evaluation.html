@@ -1,0 +1,269 @@
+{% extends "workspace.html" %}
+{% block title %}舆情评测{% endblock %}
+{% block content %}
+{% macro excerpts(source) %}
+  {% if source and (source.body or source.narration) %}
+    {% if source.body %}<p><strong>正文片段</strong> {{ source.body }}</p>{% endif %}
+    {% if source.narration %}<p><strong>口播片段</strong> {{ source.narration }}</p>{% endif %}
+  {% else %}<p>本次评论分类没有正文或口播片段。</p>{% endif %}
+{% endmacro %}
+{% macro run_status(result) %}
+  整帖路由失败 {{ result.run_counts.post_route_failures }} / {{ result.run_counts.posts }}，整帖待确认 {{ result.run_counts.post_directions_pending }}。
+  评论分析失败 {{ result.run_counts.comment_analysis_failures }}，因整帖路由失败跳过 {{ result.run_counts.comments_skipped_by_route_failure }}，共 {{ result.run_counts.comments }} 条评论。
+{% endmacro %}
+{% macro memory_examples(examples) %}
+  {% if examples %}<ul>{% for example in examples %}<li>{% if example.direction == 'unknown' %}<strong>范围外样例</strong> · {% endif %}{{ example.text }}
+    <p>{% for tag, sentiment in example.label.tags.items() %}{{ tag }} · {{ sentiment }}{% if not loop.last %}，{% endif %}{% else %}无标签{% endfor %}</p>
+    {% if example.rules %}<ul>{% for rule in example.rules %}<li>{{ rule }}</li>{% endfor %}</ul>{% endif %}
+  </li>{% endfor %}</ul>{% else %}<p>本次没有传入人工纠偏样例。</p>{% endif %}
+{% endmacro %}
+<nav><a href="{{ scoped_url('index') }}">评论复核</a></nav>
+{% macro label_errors(errors) %}
+  {% if errors.missing_tags %}<p>漏标 {{ errors.missing_tags | join('、') }}</p>{% endif %}
+  {% if errors.extra_tags %}<p>误加标签 {{ errors.extra_tags | join('、') }}</p>{% endif %}
+  {% for tag, error in (errors.sentiment_errors or {}).items() %}<p>情感误判 {{ tag }} · 人工 {{ error.expected }} · 模型 {{ error.prediction }}</p>{% endfor %}
+{% endmacro %}
+{% macro collection_gaps(name, posts) %}
+  {% if posts %}<details open><summary>{{ name }}有 {{ posts | length }} 个帖子存在采集缺口</summary>
+    <ul>{% for post in posts %}<li>{{ post.url }}{% if post.comment_warning %} · {{ post.comment_warning }}{% endif %}{% if post.transcription_incomplete %} · 口播提取不完整{% endif %}</li>{% endfor %}</ul>
+  </details>{% endif %}
+{% endmacro %}
+{% macro repeated_comments(name, urls) %}
+  {% if urls %}<details open><summary>{{ name }}有 {{ urls | length }} 个帖子与开发集存在相同评论</summary>
+    <p>请核对是否为重复收录。不同帖子也可能出现相同的简短评论。</p>
+    <ul>{% for url in urls %}<li>{{ url }}</li>{% endfor %}</ul>
+  </details>{% endif %}
+{% endmacro %}
+{% macro analysis_failures(title, failures) %}
+  {% if failures %}<details open><summary>{{ title }}（{{ failures | length }}）</summary>
+    <ul>{% for item in failures %}<li>{{ item.text }} · 基线 {{ item.before_error or '无报错' }} · 对照 {{ item.after_error or '无报错' }}</li>{% endfor %}</ul>
+  </details>{% endif %}
+{% endmacro %}
+<h1>舆情评测</h1>
+<p><a href="{{ scoped_url('evaluation', format='dataset-template') }}">下载当前方向的评测集模板</a>。替换示例内容后，请移除每条记录的 <code>template_placeholder</code> 字段。</p>
+<p>综合分权重 {% for key, weight in score_weights.items() %}{{ metric_labels[key] }} {{ weight }}{% if not loop.last %} · {% endif %}{% endfor %}</p>
+{% if message %}<p role="alert">{{ message }}</p>{% endif %}
+<section>
+<form method="post" enctype="multipart/form-data" action="{{ scoped_url('evaluation') }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>评测集或开发集 <input name="dataset" type="file" accept=".json,application/json" multiple required></label>
+    {% if has_project %}<label>留出集（可预检，生成候选规则时必填） <input name="holdout" type="file" accept=".json,application/json" multiple></label>{% endif %}
+    <p>可同时选择多份标注 JSON。相同链接的帖子会合并评论，标注冲突时会提示。</p>
+    <label>候选项目（对照候选配置时必填） <input name="candidate_project" type="file" accept=".json,application/json"></label>
+    <label>评测方式 <select name="action">
+      <option value="evaluate">评测当前配置</option>
+      <option value="evaluate_without_memory">评测当前配置（关闭纠偏记忆）</option>
+      <option value="validate">仅检查评测集</option>
+      <option value="download_dataset">合并并下载评测集或开发集</option>
+      {% if has_project %}<option value="download_holdout">核对开发集后合并并下载留出集</option>{% endif %}
+      <option value="context">对照正文和口播</option>
+      <option value="title">对照帖子标题</option>
+      <option value="memory">对照 Few-Shot 记忆</option>
+      <option value="candidate">对照候选配置</option>
+      {% if has_project %}<option value="refine">生成候选规则并复测</option>{% endif %}
+    </select></label>
+    <button>运行所选操作</button>
+  </form>
+</section>
+{% if dataset_summaries %}<section role="status"><h2>评测集预检结果</h2>
+  {% for name, counts in dataset_summaries.items() %}<p>{{ name }} · {{ counts.posts }} 个帖子，{{ counts.comments }} 条评论。帖子对象标注覆盖 {{ counts.post_targets }}/{{ counts.posts }} 个帖子，评论对象标注覆盖 {{ counts.comment_targets }}/{{ counts.comments }} 条评论。</p>
+    {% if counts.post_targets < counts.posts or counts.comment_targets < counts.comments %}<p>对象准确率只在有对应人工标注的样本上计算。</p>{% endif %}
+    {% if counts.previously_reviewed_urls %}<details><summary>{{ name }}有 {{ counts.previously_reviewed_urls|length }} 个帖子已有人工复核记录</summary>
+      <p>如果已用这些帖子调整评价规则，请另选帖子验证规则的泛化效果。</p>
+      <ul>{% for url in counts.previously_reviewed_urls %}<li>{{ url }}</li>{% endfor %}</ul>
+    </details>{% endif %}
+    {% if counts.rule_source_overlap_urls %}<p>{{ name }}包含曾用于生成当前规则的帖子。若用作独立留出集，请替换下列帖子后再进行验收。</p>
+      <ul>{% for url in counts.rule_source_overlap_urls %}<li>{{ url }}</li>{% endfor %}</ul>{% endif %}
+    {{ collection_gaps(name, counts.collection_gaps) }}
+    {% if counts.review_export_urls %}<details><summary>{{ name }}有 {{ counts.review_export_urls | length }} 个帖子来自已复核导出</summary>
+      <p>请核对这些帖子是否已用于规则提炼或人工纠偏。</p>
+      <ul>{% for url in counts.review_export_urls %}<li>{{ url }}</li>{% endfor %}</ul>
+    </details>{% endif %}
+    {% if counts.annotation_configuration_mismatch_urls %}<details><summary>{{ name }}有帖子按不同于当前任务的配置标注</summary>
+      <ul>{% for url in counts.annotation_configuration_mismatch_urls %}<li>{{ url }}</li>{% endfor %}</ul>
+    </details>{% endif %}
+    {{ repeated_comments(name, counts.repeated_comment_urls) }}
+    <details><summary>{{ name }}的方向覆盖</summary>
+      <ul>{% for key, totals in counts.directions.items() %}<li>{{ direction_specs[key].name }} · {{ totals.posts }} 个帖子，{{ totals.comments }} 条评论</li>{% endfor %}</ul>
+    </details>
+  {% endfor %}
+</section>{% endif %}
+{% if report %}
+{% set labels = dict(metric_labels, evidence_coverage='模型标签引用覆盖率') %}
+<section><h2>综合分 {{ report.score }}</h2>
+  {% if refinement %}<details><summary>开发集修复情况</summary>
+    <p>开发集曾用于生成规则。开发集诊断权重 {% for key, weight in refinement.development.candidate.score_weights.items() %}{{ labels[key] }} {{ weight }}{% if not loop.last %} · {% endif %}{% endfor %}。</p>
+    <p>独立留出集评分权重 {% for key, weight in report.score_weights.items() %}{{ labels[key] }} {{ weight }}{% if not loop.last %} · {% endif %}{% endfor %}。</p>
+    <p>综合分 {{ refinement.development.baseline.score }} → {{ refinement.development.candidate.score }}，完全正确增加 {{ refinement.development.improved | length }} 条，退化 {{ refinement.development.regressed | length }} 条。</p>
+    <p>开发集基线运行情况 · {{ run_status(refinement.development.baseline) }}</p>
+    <p>开发集候选运行情况 · {{ run_status(refinement.development.candidate) }}</p>
+    {{ analysis_failures('查看开发集分析失败的评论', refinement.development.analysis_failures) }}
+    {% for title, comments in [('修复的开发集评论', refinement.development.improved), ('退化的开发集评论', refinement.development.regressed)] %}
+      {% if comments %}<details><summary>{{ title }}（{{ comments | length }}）</summary>
+        <ul>{% for item in comments %}<li><p>{{ item.text }}</p><p>{{ item.url }}</p>
+          <p>人工标注 {{ item.expected_direction }} · {{ item.expected.tags }}</p>
+          <p>基线 {{ item.before_direction }} · {{ item.before.tags }} → 候选 {{ item.after_direction }} · {{ item.after.tags }}</p>
+          {% if item.after_error %}<p>{{ item.after_error }}</p>{% endif %}
+          {{ label_errors(item.after_label_errors) }}
+        </li>{% endfor %}</ul>
+      </details>{% endif %}
+    {% endfor %}
+  </details>{% endif %}
+  {% if comparison %}{{ repeated_comments('留出集', comparison.repeated_comment_urls) }}{% endif %}
+  {% if comparison and comparison.rule_source_overlap_urls %}
+    <p>对照总分包含 {{ comparison.rule_source_overlap_urls | length }} 个曾用于生成任一配置规则的帖子。可用这次得分做回归检查。独立验收请使用未参与规则生成的帖子。</p>
+  {% endif %}
+  {{ collection_gaps('本轮评测集', report.sample_counts.collection_gaps) }}
+  {% if report.sample_counts.review_export_urls %}<details><summary>本轮评测有 {{ report.sample_counts.review_export_urls | length }} 个帖子来自已复核导出</summary>
+    <ul>{% for url in report.sample_counts.review_export_urls %}<li>{{ url }}</li>{% endfor %}</ul>
+  </details>{% endif %}
+  {% for name, result in ([('基线', comparison.baseline), ('对照', report)] if comparison else [('当前配置', report)]) %}
+    {% if result.rule_source_overlap_urls %}<details open><summary>{{ name }}有 {{ result.rule_source_overlap_urls|length }} 个评测帖子曾用于生成规则</summary>
+      <p>这些样本的结果可用于回归检查。验证规则的泛化效果需要独立帖子。</p>
+      <ul>{% for url in result.rule_source_overlap_urls %}<li>{{ url }}</li>{% endfor %}</ul>
+    </details>{% endif %}
+  {% endfor %}
+  <details><summary>查看评测版本</summary>
+    <p>评测集 {{ report.provenance.dataset }}</p>
+    <p>模型 {{ report.provenance.model }} · 向量版本 {{ report.provenance.embedding }}</p>
+    <p>分析流程版本 {{ report.provenance.pipeline_version }}</p>
+    {% for version, count in report.annotation_configurations.items() %}<p>标注配置 {{ version }} · {{ count }} 个帖子</p>{% endfor %}
+    <p>纠偏记忆 {{ '已启用' if report.inputs.memory else '已关闭' }}</p>
+    {% if report.provenance.memory_before %}<p>纠偏库指纹 {{ report.provenance.memory_before }}</p>
+      {% if report.provenance.memory_before != report.provenance.memory_after %}<p>评测开始和结束时的纠偏库不同。结束指纹 {{ report.provenance.memory_after }}</p>{% endif %}
+    {% endif %}
+    {% if comparison %}<p>基线配置 {{ comparison.baseline.provenance.configuration }}</p>{% endif %}
+    <p>{{ '对照配置' if comparison else '分析配置' }} {{ report.provenance.configuration }}</p>
+  </details>
+  <button type="button" id="download-evaluation">下载本轮评测 JSON</button>
+  <script type="application/json" id="evaluation-download-data">{{ download_data | tojson }}</script>
+  <script src="{{ url_for('static', filename='evaluation-download.js') }}" defer></script>
+  {% if comparison %}<p>基线运行情况 · {{ run_status(comparison.baseline) }}</p>{% endif %}
+  <p>{{ '对照运行情况' if comparison else '运行情况' }} · {{ run_status(report) }}</p>
+  {% for name, result in ([('基线', comparison.baseline), ('对照', report)] if comparison else [('当前配置', report)]) %}
+    {% if result.scope_counts %}<p>{{ name }}范围判定 · 正确排除 {{ result.scope_counts.correctly_excluded }} 条，误排除 {{ result.scope_counts.wrongly_excluded }} 条，漏排除 {{ result.scope_counts.missed_outside }} 条，待确认 {{ result.scope_counts.pending }} 条，分析失败 {{ result.scope_counts.analysis_failures }} 条。</p>{% endif %}
+    {% set excluded = result.scope_counts.correctly_excluded + result.scope_counts.wrongly_excluded %}
+    {% if excluded %}<p>{{ name }}排除判断中，{{ result.scope_counts.excluded_with_quote }} / {{ excluded }} 条附有可核对的评论原句。</p>{% endif %}
+  {% endfor %}
+  {% if comparison %}<p>基线 {{ comparison.baseline.score }}，分数变化 {{ '%+.2f'|format(comparison.score_change) }}。完全正确增加 {{ comparison.improved|length }} 条，退化 {{ comparison.regressed|length }} 条。</p>{% endif %}
+  {% if comparison %}{{ analysis_failures('查看有分析失败的对照评论', comparison.analysis_failures) }}{% endif %}
+  <table><thead><tr><th scope="col">指标</th>{% if comparison %}<th scope="col">基线</th>{% endif %}<th scope="col">得分</th>{% if comparison %}<th scope="col">变化</th>{% endif %}</tr></thead>
+    <tbody>{% for key, value in report.metrics.items() %}{% if value is not none %}
+      <tr><th scope="row">{{ labels[key] }}{% if key in report.target_annotation_counts %}（{{ report.target_annotation_counts[key] }} 个标注）{% endif %}</th>
+      {% if comparison %}{% set baseline = comparison.baseline.metrics[key] %}
+        <td>{{ '%.1f%%'|format(baseline * 100) if baseline is not none else '—' }}</td>
+      {% endif %}
+      <td>{{ '%.1f%%'|format(value * 100) }}</td>
+      {% if comparison %}<td>{{ '%+.1f'|format(comparison.metric_changes[key] * 100) ~ ' 个百分点' if key in comparison.metric_changes else '—' }}</td>{% endif %}</tr>
+    {% endif %}{% endfor %}</tbody></table>
+  {% if comparison and comparison.post_direction_changes %}
+  <details><summary>查看整帖路由变化（{{ comparison.post_direction_changes | length }}）</summary>
+    <ul>{% for item in comparison.post_direction_changes %}<li>{{ item.url }}
+      <p>人工方向 {{ direction_specs.get(item.expected_direction, {}).get('name', item.expected_direction) }}</p>
+      <p>{% for name, route in [('基线', item.before), ('对照', item.after)] %}{{ name }}
+        {% if route.route_error %}路由失败{% elif route.post_direction_pending %}待确认{% else %}{{ direction_specs.get(route.predicted_direction, {}).get('name', route.predicted_direction) }}{% endif %}
+        {% if not loop.last %} → {% endif %}{% endfor %}</p>
+    </li>{% endfor %}</ul>
+  </details>
+  {% endif %}
+  <details><summary>按整帖方向查看评测结果</summary>
+    {% for key, values in report.by_direction.items() %}
+      <h3>{{ report.analysis_definition.directions.get(key, direction_specs.get(key, {})).get('name', key) }}</h3>
+      <p>{{ report.sample_counts.directions[key].posts }} 个帖子</p>
+      <ul>{% for metric, value in values.items() %}<li>{{ labels[metric] }} {{ '%.1f%%'|format(value * 100) }}
+        {% if comparison %}（基线 {{ '%.1f%%'|format(comparison.baseline.by_direction[key][metric] * 100) }}）{% endif %}
+      </li>{% endfor %}</ul>
+    {% endfor %}
+    <p>各评论方向的标注量</p>
+    <ul>{% for key, counts in report.sample_counts.directions.items() %}<li>{{ report.analysis_definition.directions.get(key, direction_specs.get(key, {})).get('name', key) }} · {{ counts.comments }} 条评论
+      {% if counts.comments %} · 评论方向准确率 {{ '%.1f%%'|format(report.comment_direction_accuracy_by_direction[key] * 100) }}
+        {% if comparison %}（基线 {{ '%.1f%%'|format(comparison.baseline.comment_direction_accuracy_by_direction[key] * 100) }}）{% endif %}
+      {% endif %}</li>{% endfor %}</ul>
+  </details>
+  <details><summary>按人工方向查看评论路由去向</summary>
+    {% for name, result in ([('基线', comparison.baseline), ('对照', report)] if comparison else [('当前配置', report)]) %}
+      <h3>{{ name }}</h3>
+      <table><thead><tr><th scope="col">人工方向</th><th scope="col">模型判定</th><th scope="col">待确认</th><th scope="col">路由失败</th></tr></thead>
+        <tbody>{% for key, row in result.comment_direction_routes.items() %}
+          <tr><th scope="row">{{ direction_specs.get(key, {}).get('name', key) }}</th>
+            <td>{% for direction, count in row.predicted.items() %}{{ result.analysis_definition.directions.get(direction, direction_specs.get(direction, {})).get('name', direction) }} {{ count }} 条{% if not loop.last %}、{% endif %}{% else %}—{% endfor %}</td>
+            <td>{{ row.pending }}</td><td>{{ row.failed }}</td></tr>
+        {% endfor %}</tbody>
+      </table>
+    {% endfor %}
+  </details>
+  <details><summary>查看各标签的漏判、误判和情感错误</summary>
+    {% for direction, tags in report.by_label.items() %}
+      <h3>{{ report.analysis_definition.directions[direction].name }}</h3>
+      <table><thead><tr><th>标签</th><th>人工标注</th><th>漏判</th><th>误判</th><th>情感错误</th><th>标签 F1</th><th>标签与情感 F1</th></tr></thead>
+        <tbody>{% for tag, row in tags.items() %}<tr><th scope="row">{{ tag }}</th><td>{{ row.expected }}</td><td>{{ row.missed }}</td><td>{{ row.extra }}</td><td>{{ row.sentiment_errors }}</td>
+          {% for key in ['f1', 'sentiment_f1'] %}<td>{{ '%.1f%%'|format(row[key] * 100) if row[key] is not none else '—' }}</td>{% endfor %}
+        </tr>{% endfor %}</tbody>
+      </table>
+    {% endfor %}
+  </details>
+  {% if comparison and comparison.comment_metric_changes %}
+  <details><summary>查看发生变化的评论</summary>
+    <ul>{% for item in comparison.comment_metric_changes %}
+      <li>{{ item.text }}
+        <p>{{ item.before_direction }} → {{ item.after_direction }} · {{ item.before.tags }} → {{ item.after.tags }}</p>
+        <details><summary>比较标签与情感错误</summary>
+          <p><strong>基线</strong></p>{{ label_errors(item.before_label_errors) }}
+          <p><strong>对照</strong></p>{{ label_errors(item.after_label_errors) }}
+        </details>
+        {% for key, delta in item.metric_changes.items() %}<p>{{ labels.get(key, '评论对象匹配') }} {{ '%+.1f'|format(delta * 100) }} 个百分点</p>{% endfor %}
+        {% if not item.metric_changes %}<p>预测或分析状态有变化，各项评论评分相同。</p>{% endif %}
+        <details><summary>比较分类上下文</summary>
+          <p><strong>基线</strong></p>{{ excerpts(item.before_source_excerpts) }}
+          <p><strong>对照</strong></p>{{ excerpts(item.after_source_excerpts) }}
+        </details>
+        {% if comparison.baseline.inputs.memory or comparison.candidate.inputs.memory %}
+        <details><summary>比较人工纠偏样例</summary>
+          <p><strong>基线</strong></p>{{ memory_examples(item.before_memory_examples) }}
+          <p><strong>对照</strong></p>{{ memory_examples(item.after_memory_examples) }}
+        </details>
+        {% endif %}
+      </li>
+    {% endfor %}</ul>
+  </details>
+  {% endif %}
+  {% if comparison and comparison.regressed %}
+  <details open><summary>查看退化评论</summary>
+    <ul>{% for item in comparison.regressed %}<li>{{ item.text }}
+      <p>人工标注 {{ item.expected.tags }} · 基线 {{ item.before.tags }} · 对照 {{ item.after.tags }}</p>
+      {% if item.after_error %}<p>{{ item.after_error }}</p>{% endif %}
+    </li>{% endfor %}</ul>
+  </details>
+  {% endif %}
+</section>
+{% for post in report.posts %}<article><details>
+  <summary>{{ post.url }} · {{ post.direction }} → {{ post.predicted_direction }}</summary>
+  {% if post.post_direction_pending %}<p>整帖方向待确认。评论按各自预测方向计分。</p>{% endif %}
+  <p>{{ post.context_summary }}</p>
+  {% for comment in post.comments %}{% if not comment.exact_match or comment.memory_examples or (comment.predicted_direction == 'unknown' and comment.model_evidence) %}
+    <p><strong>{{ comment.text }}</strong></p>
+    {% if not comment.direction_match %}<p>人工评论方向 {{ comment.expected_direction }} · 模型评论方向 {{ comment.predicted_direction }}</p>{% endif %}
+    <p>人工标签 {{ comment.expected.tags }} · 模型标签 {{ comment.prediction.tags }}</p>
+    {{ label_errors(comment) }}
+    <p>人工比较 {{ comment.expected.has_comparison|default('否') }} · 模型比较 {{ comment.prediction.has_comparison }}
+    {% if comment.expected_target is not none %} · 人工对象 {{ comment.expected_target }} · 模型对象 {{ comment.predicted_target }}{% endif %}</p>
+    {% if comment.error %}<p>{{ comment.error }}</p>{% endif %}
+    {% if comment.model_evidence %}<ul>{% for tag, quote in comment.model_evidence.items() %}<li>{{ tag }} · {{ quote }}</li>{% endfor %}</ul>{% endif %}
+    <details><summary>本次分类使用的片段</summary>{{ excerpts(comment.source_excerpts) }}</details>
+    {% if comment.memory_examples %}
+    <details><summary>本次分类检索到的人工纠偏样例</summary>{{ memory_examples(comment.memory_examples) }}</details>
+    {% endif %}
+  {% endif %}{% endfor %}
+</details></article>{% endfor %}
+{% endif %}
+{% if candidate %}
+<section><h2>候选项目</h2><p>导入舆情任务页后可继续编辑或下载。</p>
+  <form method="post" action="{{ scoped_url('project') }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>候选配置<textarea name="plan" readonly>{{ candidate | tojson(indent=2) }}</textarea></label>
+    <button name="action" value="download" data-download>下载候选项目</button>
+    <button name="action" value="edit">在任务页编辑</button>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

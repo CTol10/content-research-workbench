@@ -1,0 +1,33 @@
+# 评论抓取工具配置文件
+# 复制此文件为 config.ini，填入你的 API Key
+
+# MiMo API Key（用于内容标签分类 + 视频理解，不填则跳过对应功能）
+MIMO_API_KEY=
+DEEPSEEK_API_KEY=
+
+# 可选。填写本机 Chromium 或 Chrome 的绝对路径，供 Scrapling MCP 使用。
+SCRAPLING_BROWSER_PATH=
+
+# 可选。配置后使用兼容 /embeddings 的语义向量服务，否则使用本地字符 n-gram 向量。
+AGENT_EMBEDDING_BASE_URL=
+AGENT_EMBEDDING_MODEL=
+AGENT_EMBEDDING_API_KEY=
+
+# 可选。填写启用了 pgvector 的 PostgreSQL 连接串。
+RESEARCH_DATABASE_URL=
+
+# 可选。配置兼容 Chat Completions 的工具调用模型，默认沿用 MiMo。
+RESEARCH_TOOL_BASE_URL=
+RESEARCH_TOOL_MODEL=
+RESEARCH_TOOL_API_KEY=
+
+# 可选。工作台 /api 接口的固定访问令牌；留空时每次启动自动生成随机令牌并在启动日志中打印。
+RESEARCH_WORKBENCH_TOKEN=
+
+# 可选。工作台 API 每客户端每分钟限流次数（环境变量 RESEARCH_WORKBENCH_RATE_LIMIT，默认 120）。
+# RESEARCH_WORKBENCH_RATE_LIMIT=120
+
+# 可选。模型调用重试与延迟观测；成本估算需配置每百万 token 单价。
+# RESEARCH_LLM_MAX_ATTEMPTS=3
+# RESEARCH_MODEL_INPUT_COST_PER_1M=
+# RESEARCH_MODEL_OUTPUT_COST_PER_1M=

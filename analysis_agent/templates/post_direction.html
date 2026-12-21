@@ -1,0 +1,19 @@
+{% extends "workspace.html" %}
+{% block title %}整帖方向复核{% endblock %}
+{% block content %}
+<nav><a href="{{ scoped_url('report') }}">舆情结果</a></nav>
+<h1>整帖方向复核</h1>
+<h2>{{ post.title or '帖子' }}</h2>
+<p>{{ post.url }}</p>
+<p>当前方向 {{ directions.get(post.direction, {}).get('name', post.direction) }}</p>
+<p>提交后使用所选方向重新分析已采集的 {{ count }} 条评论。</p>
+{% if message %}<p role="alert">{{ message }}</p>{% endif %}
+<form method="post">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="revision" value="{{ revision }}">
+  <label>评价方向 <select name="direction">
+    {% for key, direction in directions.items() %}<option value="{{ key }}"{% if key == post.direction %} selected{% endif %}>{{ direction.name }}</option>{% endfor %}
+  </select></label>
+  <button>确认方向并重分析</button>
+</form>
+{% endblock %}

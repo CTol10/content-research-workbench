@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{% endblock %} · 舆情工作台</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='workspace.css') }}">
+<script defer src="{{ url_for('static', filename='request-loading.js') }}"></script>
+{% block head %}{% endblock %}
+</head>
+<body data-page="{{ request.endpoint }}">
+{% set current_route = request.endpoint %}
+{% set active_job = collection_job or job_id %}
+<a class="skip-link" href="#workspace-content">跳到工作区</a>
+<aside class="rail">
+  <a class="brand" href="{{ url_for('project') }}"><span class="brand-mark" aria-hidden="true"></span>舆情工作台</a>
+  <nav aria-label="工作台">
+    <a href="{{ scoped_url('project') }}" {% if current_route in ['project', 'collection'] %}aria-current="page"{% endif %}><span class="nav-symbol sources-symbol" aria-hidden="true"></span>舆情任务</a>
+    {% for endpoint, symbol, label, active_routes in [
+      ('report', 'results', '结果预览', ['report', 'collection_results']),
+      ('index', 'review', '人工复核', ['index', 'review', 'confirm_direction']),
+      ('evaluation', 'evaluation', '独立评测', ['evaluation', 'annotation'])
+    ] %}
+      {% if current_route == 'collection' and not analysis_available %}
+      <span class="nav-disabled" aria-disabled="true"><span class="nav-symbol {{ symbol }}-symbol" aria-hidden="true"></span>{{ label }}</span>
+      {% else %}
+      <a href="{{ scoped_url(endpoint) }}" {% if current_route in active_routes %}aria-current="page"{% endif %}><span class="nav-symbol {{ symbol }}-symbol" aria-hidden="true"></span>{{ label }}</a>
+      {% endif %}
+    {% endfor %}
+  </nav>
+</aside>
+<div class="workspace">
+  <div class="workspace-bar">{% if active_job %}<a href="{{ url_for('collection', job_id=active_job) }}">采集任务 <span>{{ active_job[:8] }}</span></a>{% else %}工作区{% endif %}</div>
+  <main id="workspace-content" class="workspace-content">{% block content %}{% endblock %}</main>
+</div>
+</body>
+</html>

@@ -1,0 +1,35 @@
+[
+  {
+    "post": {"url": "fixture:context-hotel-1", "title": "青禾酒店实测", "body": "办入住等了一个小时。", "narration": "这里说的是前台办理入住的等待时间。"},
+    "direction": "hotel",
+    "targets": ["青禾酒店"],
+    "comments": [{"text": "等这么久，我下次就换一家了。", "label": {"tags": {"服务": "负面"}, "has_comparison": "否"}}]
+  },
+  {
+    "post": {"url": "fixture:context-hotel-2", "title": "青禾酒店实测", "body": "同样的房型，上周三百，这周涨到六百。", "narration": ""},
+    "direction": "hotel",
+    "comments": [{"text": "这也翻得太狠了。", "label": {"tags": {"价格": "负面"}, "has_comparison": "否"}}]
+  },
+  {
+    "post": {"url": "fixture:context-dining-1", "title": "白石餐厅探店", "body": "周六到店以后，排队一个小时才有座。", "narration": ""},
+    "direction": "restaurant",
+    "targets": ["白石餐厅"],
+    "comments": [{"text": "等这么久，我下次就换一家了。", "label": {"tags": {"等候": "负面"}, "has_comparison": "否"}}]
+  },
+  {
+    "post": {"url": "fixture:context-dining-2", "title": "白石餐厅探店", "body": "", "narration": "我点的冰柠檬茶完全没有加糖。"},
+    "direction": "restaurant",
+    "comments": [{"text": "不加糖就对了，这样才好喝。", "label": {"tags": {"口味": "正面"}, "has_comparison": "否"}}]
+  },
+  {
+    "post": {"url": "fixture:context-tech-1", "title": "松塔 X1 手机体验", "body": "用了三天。", "narration": "导航一小时，电量从百分之九十掉到了百分之四十。"},
+    "direction": "consumer_tech",
+    "targets": ["松塔 X1", "松塔 X1 手机", "松塔X1", "松塔X1手机"],
+    "comments": [{"text": "这掉得也太快了。", "label": {"tags": {"续航充电": "负面"}, "has_comparison": "否"}}]
+  },
+  {
+    "post": {"url": "fixture:context-tech-2", "title": "松塔 X1 手机体验", "body": "换了两个地方拍夜景，暗部细节都能看清。", "narration": ""},
+    "direction": "consumer_tech",
+    "comments": [{"text": "这表现我挺满意。", "label": {"tags": {"功能体验": "正面"}, "has_comparison": "否"}}]
+  }
+]

@@ -1,0 +1,49 @@
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+extend-exclude = ["dist", "build", "frontend", ".pytest_tmp"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "W", "B", "UP", "C4", "PIE", "RUF"]
+ignore = [
+    # Chinese prose intentionally uses full-width punctuation.
+    "RUF001",
+    "RUF002",
+    "RUF003",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# main.py re-exports the CLI helpers for backward compatibility.
+"main.py" = ["F401"]
+
+[tool.mypy]
+python_version = "3.12"
+ignore_missing_imports = true
+follow_imports = "skip"
+check_untyped_defs = false
+no_implicit_optional = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+files = [
+    "analysis_agent",
+    "cli",
+    "workbench",
+    "config.py",
+    "main.py",
+    "classifier.py",
+    "video_processor.py",
+    "skills/social-media-scraper/src/main.py",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.coverage.run]
+source = ["analysis_agent", "cli", "workbench"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 60
+skip_covered = true
+show_missing = true

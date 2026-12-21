@@ -1,0 +1,2 @@
+# The skill CLI is a thin adapter over the repository's canonical scrapers.
+-r ../../../requirements.lock

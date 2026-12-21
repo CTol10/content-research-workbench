@@ -1,0 +1,43 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.coverage
+.mypy_cache/
+.ruff_cache/
+.pytest_tmp/
+dist/
+build/
+dist.zip
+*.spec.bak
+cookies/
+output/
+logs/
+config.ini
+_check_*.json
+
+# Ad-hoc local scratch tests (tracked tests live in tests/)
+/test_*.py
+/*_test.py
+/_test_*.py
+tests/__pycache__/
+test_input.xlsx
+build_log.txt
+
+.cache/
+
+# 构建环境（rebuild 评论抓取工具.exe 用）
+.build_venv/
+
+# 构建/测试日志产物
+*.log
+
+# Local workbench dependencies, builds and credentials
+.venv/
+.env
+.env.*
+frontend/node_modules/
+frontend/dist/
+frontend/*.tsbuildinfo
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal

@@ -1,0 +1,121 @@
+{% extends "workspace.html" %}
+{% block title %}舆情任务{% endblock %}
+{% block content %}
+<header class="page-heading"><h1>{{ '舆情任务' if plan else '新建舆情任务' }}</h1>
+{% macro standards_file() %}
+    <label for="standards-file">导入评价标准（UTF-8 文本或 Markdown）</label>
+    <input type="file" name="standards_file" id="standards-file" accept=".txt,.md,text/plain,text/markdown">
+    <button class="secondary" name="action" value="load_standards">载入评价标准</button>
+{% endmacro %}
+{% if recent_jobs %}<details><summary>近期采集任务</summary><ul>
+  {% for job_id in recent_jobs %}<li><a href="{{ url_for('collection', job_id=job_id) }}">{{ job_id[:8] }}</a></li>{% endfor %}
+</ul></details>{% endif %}
+{% if plan %}<a href="{{ url_for('project', new=1) }}">新建任务</a>{% endif %}</header>
+{% if message %}<p role="alert">{{ message }}</p>{% endif %}
+<form id="task-form" method="post" enctype="multipart/form-data">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <section class="panel task-brief">
+    <h2><label for="brief">{{ '想调整什么？' if plan else '想分析什么？' }}</label></h2>
+    <textarea name="brief" id="brief" maxlength="6000"
+      placeholder="{{ '例如：把目标改为比较两款产品的售后体验，重点看实际使用者的反馈。' if plan else '例如：在懂车帝（dongchedi.com）查找问界 M8 的续航讨论，重点分析车主反馈。' }}">{{ brief }}</textarea>
+    <button class="primary" name="action" value="draft">{{ '更新任务草稿' if plan else '生成任务草稿' }}</button>
+    {% if not plan %}
+    <details class="task-options">
+      <summary>更多创建方式</summary>
+      <label for="standards">评价标准</label>
+      <textarea name="standards" id="standards" maxlength="10000">{{ standards }}</textarea>
+      {{ standards_file() }}
+      <button class="secondary" name="action" value="manual">手动创建任务</button>
+    </details>
+    {% endif %}
+    {% if plan %}<div class="task-summary">
+      <div id="task-goal"></div>
+      <div id="task-summary"></div>
+    </div>{% endif %}
+  </section>
+  {% if plan %}
+  <section class="panel source-panel" id="sources">
+    <header class="section-heading"><h2>帖子来源</h2></header>
+    <p class="muted">来源留空时，开始分析会自动搜索公开帖子并采集相关结果。</p>
+    <div class="source-methods">
+      <div class="source-method">
+        <label for="candidate-links">手动输入链接</label>
+        <textarea id="candidate-links" name="candidate_links" maxlength="16000" placeholder="每行粘贴一个帖子链接"></textarea>
+        <button class="secondary" name="action" value="paste_candidates">载入候选链接</button>
+      </div>
+      <div class="source-method">
+        <label for="source-excel">上传 Excel</label>
+        <p class="muted">沿用现有 .xlsx 输入底表，链接在 C 列。</p>
+        <input type="file" name="source_excel" id="source-excel" accept=".xlsx">
+        <button class="secondary" name="action" value="import_source_excel">导入 Excel 来源</button>
+      </div>
+    </div>
+    <details class="search-options" {% if request.form.get('action') == 'screen' %}open{% endif %}>
+      <summary>搜索公开帖子</summary>
+      <div id="search-editor" class="search-editor"></div>
+      <button class="secondary" name="action" value="screen">搜索候选帖子</button>
+    </details>
+    {% if candidates is not none %}
+<section id="search-candidates" class="candidate-list">
+  <h2>候选帖子</h2>
+  <p>选择后才会加入抓取来源。搜索摘要可用于初筛，粘贴的链接可打开原帖核对。</p>
+  {% set statuses = {'match':'可能吻合', 'uncertain':'待确认', 'outside':'可能超出范围'} %}
+  {% for item in candidates %}
+    <article class="entry">
+      <p><a href="{{ item.url }}" target="_blank" rel="noopener noreferrer">{{ item.title or item.url }}</a></p>
+      <p>{{ statuses[item.status] }}{% if item.direction %} · {{ item.direction }}{% endif %} · {{ item.reason }}</p>
+      {% if item.snippet %}<p>{{ item.snippet }}</p>{% endif %}
+      {% if item.queries %}<p>命中的搜索词 {{ item.queries | join('、') }}</p>{% endif %}
+      <button class="secondary" type="button" data-candidate="{{ loop.index0 }}">加入来源</button>
+    </article>
+  {% else %}<p>没有找到新的受支持平台帖子。</p>{% endfor %}
+</section>
+<script id="candidate-data" type="application/json">{{ candidates | tojson }}</script>
+{% endif %}
+    <div id="source-editor"></div>
+  </section>
+  <details class="panel" {% if request.form.get('action') in ['manual', 'download', 'load_standards', 'import_directions', 'apply', 'extend'] %}open{% endif %}>
+    <summary>高级配置</summary>
+    <textarea name="plan" id="plan" spellcheck="false">{{ plan }}</textarea>
+    {{ standards_file() }}
+    {% if refinement_evaluation %}<p id="candidate-evaluation">留出集得分 {{ refinement_evaluation.baseline_score }} → {{ refinement_evaluation.candidate_score }}。<span id="candidate-evaluation-status">{{ '当前草稿与评测配置一致。' if evaluation_matches else '请核对当前规则、权重与分析流程版本，以及评测所用模型。' }}</span></p>{% endif %}
+    <button class="secondary" name="action" value="download" data-download>下载任务</button>
+    <button class="secondary" name="action" value="download_directions" data-download>下载方向预设</button>
+    <label for="directions-file">导入方向预设</label>
+    <input type="file" name="directions_file" id="directions-file" accept=".json,application/json">
+    <button class="secondary" name="action" value="import_directions">载入方向预设</button>
+    {% if collection_job %}
+    <button name="action" value="extend">追加来源并继续分析</button>
+    <p>保留已有链接和评价配置。新帖子会使用本任务的人工纠偏样例。</p>
+    <button name="action" value="apply">应用配置并重分析</button>
+    <p>重分析使用已保存的正文、口播和评论。仅修改评测权重时立即生效。</p>
+    {% endif %}
+    <label for="posts-file">导入帖子与评论 JSON</label>
+    <input type="file" name="posts_file" id="posts-file" accept=".json,application/json">
+    <button name="action" value="import_posts">分析导入内容</button>
+    <label><input type="checkbox" name="no_video" value="1"> 跳过视频口播提取</label>
+  </details>
+  {% endif %}
+</form>
+<details class="panel">
+<summary>打开已有项目</summary>
+<form method="post" enctype="multipart/form-data">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label for="project-file">选择项目 JSON</label>
+  <input type="file" name="project_file" id="project-file" accept=".json,application/json" required>
+  <button class="secondary" name="action" value="import">打开项目</button>
+</form>
+</details>
+{% if editor_project is not none %}
+<script id="project-data" type="application/json">{{ editor_project | tojson }}</script>
+<script id="search-platforms" type="application/json">{{ search_platforms | tojson }}</script>
+<script id="direction-presets" type="application/json">{{ direction_presets | tojson }}</script>
+<script id="evaluation-options" type="application/json">{{ {'labels': metric_labels, 'defaults': default_weights} | tojson }}</script>
+{% if plan %}
+<div class="action-dock">
+  <button name="action" value="collect" form="task-form">{{ '另建采集任务' if collection_job else '开始采集与分析' }}</button>
+</div>
+{% endif %}
+<script src="{{ url_for('static', filename='project-editor.js') }}" defer></script>
+{% endif %}
+{% endblock %}

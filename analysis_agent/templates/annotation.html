@@ -1,0 +1,50 @@
+{% extends "workspace.html" %}
+{% block title %}独立标注{% endblock %}
+{% block content %}
+{% macro direction_select(name, value, placeholder) %}
+<select name="{{ name }}"><option value="">{{ placeholder }}</option>{% for key, spec in directions.items() %}<option value="{{ key }}" {% if value == key %}selected{% endif %}>{{ spec.name }}</option>{% endfor %}</select>
+{% endmacro %}
+<h1>独立标注</h1>
+<h2>{{ entry.post.title or entry.post.url }}</h2>
+<details><summary>查看评价标准</summary>
+  {% if objective.goal %}<p>分析目标 {{ objective.goal }}</p>{% endif %}
+  {% if objective.audience %}<p>目标人群 {{ objective.audience }}</p>{% endif %}
+  {% if objective.scope %}<p class="text">内容范围 {{ objective.scope }}</p>{% endif %}
+  {% if objective.standards %}<p class="text">{{ objective.standards }}</p>{% endif %}
+  {% for key, spec in directions.items() if key != 'unknown' %}<h3>{{ spec.name }}</h3>
+    <p>评价对象 {{ spec.target }} · {{ spec.description }}</p>
+    {% for field, title in [('criteria', '评价规则'), ('routing_criteria', '整帖方向规则'), ('comment_routing_criteria', '评论方向规则')] %}
+      {% if spec.get(field) %}<p>{{ title }}</p><ul>{% for rule in spec[field] %}<li>{{ rule }}</li>{% endfor %}</ul>{% endif %}
+    {% endfor %}
+  {% endfor %}
+</details>
+{% if entry.post.comment_warning %}<p>{{ entry.post.comment_warning }}</p>{% endif %}
+{% if entry.post.transcription_incomplete %}<p>口播提取不完整</p>{% endif %}
+<details><summary>正文和口播</summary><h3>正文</h3><p class="text">{{ entry.post.body or '无正文' }}</p><h3>口播</h3><p class="text">{{ entry.post.narration or '无口播' }}</p></details>
+{% if message %}<p role="alert">{{ message }}</p>{% endif %}
+<form method="post">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="configuration" value="{{ configuration }}">
+  <label>整帖方向 {{ direction_select('direction', form.get('direction', entry.direction), '请选择') }}</label>
+  <label>帖子评价对象或别名（每行一个）<br><textarea name="targets">{{ form.get('targets', '') }}</textarea></label>
+  <p>勾选要纳入评测集的评论，为它填写所选方向对应的标签。保留空标签表示该评论未命中任何标签。</p>
+  {% for comment in entry.comments %}{% set index = loop.index0 %}{% set prefix = index ~ ':' %}
+  <fieldset><legend>评论 {{ loop.index }}</legend>
+    <p class="text">{{ comment.text }}</p>
+    <label><input type="checkbox" name="include:{{ index }}" value="1" {% if form.get('include:' ~ index) == '1' %}checked{% endif %}> 纳入评测集</label>
+    <fieldset data-annotation-fields><legend>评论标注</legend>
+    <label>评论方向 {{ direction_select('direction:' ~ index, form.get('direction:' ~ index), '沿用整帖方向') }}</label>
+    <label>评论评价对象 <input name="target:{{ index }}" value="{{ form.get('target:' ~ index, '') }}" maxlength="300"></label>
+    <label><input type="checkbox" name="comparison:{{ index }}" value="1" {% if form.get('comparison:' ~ index) == '1' %}checked{% endif %}> 比较了同类对象</label>
+    {% for key, spec in directions.items() if spec.tags %}<details data-direction="{{ key }}"><summary>{{ spec.name }}标签</summary>
+      {% for tag, description in spec.tags.items() %}{% set name = 'tag:' ~ prefix ~ key ~ ':' ~ tag %}
+      <label title="{{ description }}">{{ tag }} <select name="{{ name }}"><option value="">未命中</option>{% for sentiment in sentiments %}<option {% if form.get(name) == sentiment %}selected{% endif %}>{{ sentiment }}</option>{% endfor %}</select></label>
+      {% endfor %}
+    </details>{% endfor %}
+    </fieldset>
+  </fieldset>{% endfor %}
+  <button name="action" value="download" data-download>下载已标注评测 JSON</button>
+  <button name="action" value="evaluate">运行评测（关闭纠偏记忆）</button>
+</form>
+<script src="{{ url_for('static', filename='annotation.js') }}" defer></script>
+{% endblock %}

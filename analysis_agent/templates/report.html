@@ -1,0 +1,117 @@
+{% extends "workspace.html" %}
+{% block title %}舆情结果{% endblock %}
+{% block content %}
+<header class="page-heading"><div><h1>舆情结果</h1>{% if report.objective %}<p>{{ report.objective.goal }}</p>{% endif %}</div>
+  <details class="export-menu"><summary>导出结果</summary><div>
+    {% if collection_job %}
+      {% for path in excel_files %}<a download href="{{ url_for('collection_excel', job_id=collection_job, filename=path.name) }}">{{ path.name }}</a>
+      {% else %}<span class="muted">此任务暂无采集 Excel</span>{% endfor %}
+      <a href="{{ url_for('collection', job_id=collection_job, format='json') }}">下载结果 JSON</a>
+    {% else %}<a href="{{ url_for('report', format='json') }}">下载结果 JSON</a>{% endif %}
+  </div></details>
+</header>
+<dl class="result-metrics">
+  <div><dt>帖子</dt><dd>{{ report.totals.posts }}</dd></div>
+  <div><dt>评论</dt><dd>{{ report.totals.comments }}</dd></div>
+  <div><dt>人工确认</dt><dd>{{ report.totals.reviewed }}</dd></div>
+  <div><dt>待判定</dt><dd>{{ report.totals.unresolved }}</dd></div>
+</dl>
+<section class="panel">
+  <h2>帖子预览</h2>
+  {% if report.posts %}
+  <div class="table-scroll"><table>
+    <thead><tr><th scope="col">帖子</th><th scope="col">平台</th><th scope="col">评价对象</th><th scope="col">评论</th><th scope="col">操作</th></tr></thead>
+    <tbody>{% for post in report.posts %}
+      <tr><th scope="row">{{ post.title or post.url }}</th><td>{{ post.platform or '—' }}</td><td>{{ post.context.target or '待确认' }}</td><td>{{ post.comments|length }}</td><td><a href="#post-{{ post.id }}" data-open-preview>查看明细</a></td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% else %}<p class="muted">暂无分析结果。完成一次采集与分析后，帖子和评论会显示在这里。</p><a href="{{ scoped_url('project') }}">前往舆情任务</a>{% endif %}
+</section>
+<section><details><summary>查看评价配置</summary>
+  {% if report.objective %}<p>目标人群 {{ report.objective.audience }}</p><p>内容范围 {{ report.objective.scope }}</p>{% endif %}
+  <p class="muted text">配置版本 {{ report.configuration }}</p>
+  {% if report.objective.standards %}<p class="text">{{ report.objective.standards }}</p>{% endif %}
+  {% if report.refinement_evaluation %}{% set evaluation = report.refinement_evaluation %}
+    <p>生成候选规则时的留出集得分 {{ evaluation.baseline_score }} → {{ evaluation.candidate_score }}。</p>
+    <p class="muted text">评测集 {{ evaluation.dataset }}</p>
+    {% if evaluation.model is defined %}<p>历史评测模型 {{ evaluation.model }}</p>{% endif %}
+    {% if evaluation.embedding is defined %}<p>历史评测向量版本 {{ evaluation.embedding }}</p>{% endif %}
+    {% if evaluation.pipeline_version is not defined %}<p>这次历史评测未记录分析流程版本。</p>
+    {% elif report.pipeline_version != evaluation.pipeline_version %}<p>当前分析流程版本 {{ report.pipeline_version }}，历史评测使用版本 {{ evaluation.pipeline_version }}。</p>{% endif %}
+    {% if report.configuration != evaluation.candidate_configuration %}<p>当前分析配置与当时评测的候选配置不同。</p>{% endif %}
+    {% if report.evaluation_weights != evaluation.score_weights %}<p>当前综合分权重与当时评测使用的权重不同。</p>{% endif %}
+  {% endif %}
+  {% if report.rule_source_urls %}<details><summary>曾用于生成规则的帖子（{{ report.rule_source_urls|length }} 条链接）</summary>
+    <ul>{% for url in report.rule_source_urls %}<li class="text">{% if supported_url(url) %}<a href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ url }}</a>{% else %}{{ url }}{% endif %}</li>{% endfor %}</ul>
+  </details>{% endif %}
+  {% for spec in report.direction_definitions.values() %}<details><summary>{{ spec.name }}</summary>
+    <p>评价对象 {{ spec.target }}</p><p class="text">{{ spec.description }}</p>
+    <dl>{% for tag, definition in spec.tags.items() %}<dt>{{ tag }}</dt><dd>{{ definition }}</dd>{% endfor %}</dl>
+    {% for key, name in [('criteria', '评价规则'), ('routing_criteria', '整帖方向规则'), ('comment_routing_criteria', '评论方向规则')] %}
+      {% if spec.get(key) %}<p>{{ name }}</p><ul>{% for rule in spec[key] %}<li class="text">{{ rule }}</li>{% endfor %}</ul>{% endif %}
+    {% endfor %}
+  </details>{% endfor %}
+</details></section>
+{% if report.coverage %}<p>已生成分析记录 {{ report.coverage.analyzed }} / {{ report.coverage.selected }} 个来源。</p>
+  {% if report.coverage.incomplete_urls %}<details><summary>查看已有结果、仍需补采的来源（{{ report.coverage.incomplete_urls | length }}）</summary><ul>{% for url in report.coverage.incomplete_urls %}<li class="text">{{ url }}</li>{% endfor %}</ul></details>{% endif %}
+  {% if report.coverage.pending_urls %}<details><summary>查看暂无分析记录的来源</summary><ul>{% for url in report.coverage.pending_urls %}<li class="text">{{ url }}</li>{% endfor %}</ul></details>{% endif %}
+{% endif %}
+{% if report.totals.out_of_scope %}<p>已判定的评论中，{{ report.totals.out_of_scope }} 条超出评价范围。</p>{% endif %}
+{% if report.totals.diagnosis_pending %}<p>{{ report.totals.diagnosis_pending }} 条人工结论等待偏差归因。</p>{% endif %}
+<section><details><summary>查看当前配置可检索的分类样例</summary>
+  <ul>{% for key, total in report.classification_memory_counts.items() %}<li>{{ '范围外' if key == 'unknown' else report.direction_definitions[key].name }} · {{ total }} 条</li>{% endfor %}</ul>
+  <p>统计分析库中符合当前评价标准和向量版本的已启用样例。分析单条评论时仍按相似度选用。</p>
+</details></section>
+{% if report.feedback_by_direction %}<section><details><summary>查看当前复核记录的纠偏样例</summary>
+  <ul>{% for key, row in report.feedback_by_direction.items() %}<li>{{ report.directions[key].name }} · 已启用 {{ row.enabled }}，已停用 {{ row.disabled }}，待归因 {{ row.diagnosis_pending }}</li>{% endfor %}</ul>
+  <p><a href="{{ scoped_url('index', reviewed=1, reason='memory_disabled') }}">查看已停用的样例</a> · <a href="{{ scoped_url('index', reviewed=1, reason='diagnosis') }}">查看待归因记录</a></p>
+</details></section>{% endif %}
+{% for direction in report.directions.values() %}
+  <section><h2>{{ direction.name }}</h2>
+  <p>人工确认 {{ direction.comments.get('reviewed', 0) }} 条，模型分析 {{ direction.comments.get('model_only', 0) }} 条，待判定 {{ direction.comments.get('unresolved', 0) }} 条。</p>
+  {% if direction.tags %}
+    <table><thead><tr><th scope="col">评价维度</th>{% for sentiment in sentiments %}<th scope="col">{{ sentiment }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for tag, counts in direction.tags.items() %}<tr><th scope="row">{{ tag }}</th>{% for sentiment in sentiments %}<td>{{ counts[sentiment] }}</td>{% endfor %}</tr>{% endfor %}</tbody></table>
+    <details><summary>按评价对象查看</summary>
+    {% for target, tags in direction.targets.items() %}
+      <h3>{{ target or '对象待确认' }}</h3>
+      <table><thead><tr><th scope="col">评价维度</th>{% for sentiment in sentiments %}<th scope="col">{{ sentiment }}</th>{% endfor %}</tr></thead>
+      <tbody>{% for tag, counts in tags.items() %}<tr><th scope="row">{{ tag }}</th>{% for sentiment in sentiments %}<td>{{ counts[sentiment] }}</td>{% endfor %}</tr>{% endfor %}</tbody></table>
+    {% endfor %}</details>
+  {% endif %}</section>
+{% endfor %}
+{% if report.posts | selectattr('comments') | list %}<form id="annotation-selection" action="{{ scoped_url('annotation_draft') }}" data-download>
+  <button type="submit">下载选中帖子的待标注草稿</button>
+</form>{% endif %}
+{% for post in report.posts %}
+  {% if post.comments %}<label><input type="checkbox" name="post" value="{{ post.id }}" form="annotation-selection"> 选入待标注草稿 · {{ post.title or post.url }}</label>{% endif %}
+  <article class="panel"><details id="post-{{ post.id }}"><summary>{{ post.title or '帖子' }}（{{ post.comments|length }} 条评论）</summary>
+    {% if post.pipeline_version is none %}<p class="muted">此帖分析未记录流程版本。</p>
+    {% else %}<p class="muted">此帖使用分析流程版本 {{ post.pipeline_version }}。</p>{% endif %}
+    <p class="muted text">{% if supported_url(post.url) %}<a href="{{ post.url }}" target="_blank" rel="noopener noreferrer">查看原帖</a>{% else %}{{ post.url }}{% endif %}</p>
+    {% if post.confirmed_direction %}<p>整帖方向已人工确认</p>{% endif %}
+    <p><a href="{{ scoped_url('confirm_direction', snapshot_id=post.id) }}">修正整帖方向</a></p>
+    {% if post.comments %}<p><a href="{{ scoped_url('annotation_draft', snapshot_id=post.id, format='form') }}">独立标注</a> · <a href="{{ scoped_url('annotation_draft', snapshot_id=post.id) }}">下载待标注草稿</a></p>{% endif %}
+    {% if post.context.target %}<p>模型识别对象 {{ post.context.target }}</p>{% endif %}
+    {% if post.context.summary %}<p class="text">{{ post.context.summary }}</p>{% endif %}
+    {% if post.analysis_error %}<p>{{ post.analysis_error }}</p>{% endif %}
+    {% if post.post_label_error %}<p>正文或口播的标签分析失败。</p>{% endif %}
+    {% if post.comment_warning %}<p>评论采集状态 · {{ post.comment_warning }}</p>{% endif %}
+    {% if post.comments_confirmed_empty %}<p>采集时评论区显示暂无评论。</p>{% endif %}
+    {% if post.transcription_incomplete %}<p>口播提取失败，可续跑</p>{% endif %}
+    {% if post.collected_comment_count is not none and post.collected_comment_count != post.comments|length %}
+      <p>采集 {{ post.collected_comment_count }} 条，进入分析 {{ post.comments|length }} 条。</p>
+    {% endif %}
+    {% if post.comments %}<div class="table-scroll"><table>
+      <thead><tr><th scope="col">评论</th><th scope="col">方向与对象</th><th scope="col">标签与情感</th><th scope="col">状态</th></tr></thead>
+      <tbody>{% for comment in post.comments %}<tr>
+        <td><a class="text" href="{{ scoped_url('review', review_id=comment.id) }}">{{ comment.text }}</a></td>
+        <td>{{ report.directions[comment.direction].name }}{% if comment.target %}<br>{{ comment.target }}{% endif %}</td>
+        <td>{% for tag, sentiment in comment.effective.tags.items() %}<div>{{ tag }} · {{ sentiment }}</div>{% else %}—{% endfor %}</td>
+        <td>{% if comment.status == 'unresolved' %}待判定 {{ comment.error }}{% else %}{{ '人工确认' if comment.status == 'reviewed' else '模型分析' }}{% endif %}</td>
+      </tr>{% endfor %}</tbody>
+    </table></div>{% endif %}
+  </details></article>
+{% endfor %}
+<script src="{{ url_for('static', filename='workspace.js') }}" defer></script>
+{% endblock %}

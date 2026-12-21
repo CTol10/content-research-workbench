@@ -1,0 +1,98 @@
+{% extends "workspace.html" %}
+{% block title %}评论复核{% endblock %}
+{% block content %}
+<header><h1>评论复核</h1><nav><a href="{{ scoped_url('index') }}">待复核</a><a href="{{ scoped_url('index', reviewed=1) }}">已复核</a><a href="{{ url_for('project') }}">舆情任务</a><a href="{{ scoped_url('report') }}">舆情结果</a><a href="{{ scoped_url('evaluation') }}">评测</a></nav></header>
+{% if record is defined %}
+  {% set post = record.data %}
+  <article>
+    <h2>{{ post.title or '帖子' }}</h2>
+    <p class="muted text">{% if supported_url(post.url) %}<a href="{{ post.url }}" target="_blank" rel="noopener noreferrer">查看原帖</a>{% else %}{{ post.url }}{% endif %}</p>
+    <p><strong>评论</strong></p><p class="text">{{ record.text }}</p>
+    <p>模型评论方向 {{ directions.get(record.direction, {}).get('name', record.direction) }}</p>
+    <p>模型识别的评论对象 {{ model_target or '待确认' }}</p>
+    <p>模型标签 {% for tag, sentiment in record.prediction.tags.items() %}{{ tag }} · {{ sentiment }}{% if not loop.last %}，{% endif %}{% else %}无{% endfor %}</p>
+    {% if record.prediction.tags %}
+    <details open><summary>模型引用的评论原句</summary>
+      <ul>{% for tag in record.prediction.tags %}<li>{{ tag }} · {{ record.evidence.get(tag, '未提供可核对的原句') }}</li>{% endfor %}</ul>
+    </details>
+    {% endif %}
+    {% if record.error %}<p class="warning">{{ record.error }}</p>{% endif %}
+    {% if record.direction == 'unknown' and record.evidence.get('范围外依据') %}<p class="text">范围外依据 · {{ record.evidence['范围外依据'] }}</p>{% endif %}
+    {% if record.memory_examples %}<details><summary>本次分类使用的人工纠偏样例（{{ record.memory_examples|length }} 条）</summary>
+      <ul>{% for example in record.memory_examples %}<li>
+        <p class="text">{{ example.text }}</p>
+        <p>{% for tag, sentiment in example.label.tags.items() %}{{ tag }} · {{ sentiment }}{% if not loop.last %}，{% endif %}{% else %}无标签{% endfor %}</p>
+        {% if example.rules %}<ul>{% for rule in example.rules %}<li>{{ rule }}</li>{% endfor %}</ul>{% endif %}
+      </li>{% endfor %}</ul>
+    </details>{% endif %}
+    <details open><summary>同帖上下文</summary><p>评价对象 {{ post.context.target or '待确认' }}</p><p class="text">{{ post.context.summary }}</p></details>
+    {% if record.source_excerpts and (record.source_excerpts.body or record.source_excerpts.narration) %}
+    <details><summary>本次分析使用的正文和口播片段</summary>
+      {% if record.source_excerpts.body %}<p><strong>正文</strong></p><p class="text">{{ record.source_excerpts.body }}</p>{% endif %}
+      {% if record.source_excerpts.narration %}<p><strong>口播</strong></p><p class="text">{{ record.source_excerpts.narration }}</p>{% endif %}
+    </details>
+    {% endif %}
+    <details><summary>原文与口播</summary><p class="text">{{ post.body or '无正文' }}</p><p class="text">{{ post.narration or '无口播' }}</p></details>
+  </article>
+  <section>
+    <h2>人工结论</h2>
+    {% if message %}<p role="alert" class="warning">{{ message }}</p>{% endif %}
+    <form method="get">
+      <label>评价方向 <select name="direction"><option value="">请选择</option>
+        {% for key, spec in directions.items() %}<option value="{{ key }}" {% if key == selected %}selected{% endif %}>{{ spec.name }}</option>{% endfor %}
+      </select></label> <button>载入方向标签</button>
+    </form>
+    {% if selected %}
+    <form method="post">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="revision" value="{{ record.revision }}">
+      <input type="hidden" name="direction" value="{{ selected }}">
+      {% if selected != 'unknown' %}<p><label>评价对象 <input name="target" value="{{ target }}" maxlength="300"></label></p>{% endif %}
+      <div class="grid">
+      {% for tag, description in directions[selected].tags.items() %}
+        <label title="{{ description }}">{{ tag }}<select name="{{ 'tag:' ~ tag }}"><option value="">未命中</option>
+        {% for sentiment in sentiments %}<option {% if label.tags.get(tag) == sentiment %}selected{% endif %}>{{ sentiment }}</option>{% endfor %}
+        </select></label>
+      {% endfor %}
+      </div>
+      {% if selected != 'unknown' %}<p><label>是否比较同类对象 <select name="has_comparison"><option>否</option><option {% if label.has_comparison == '是' %}selected{% endif %}>是</option></select></label></p>{% endif %}
+      <label>复核说明<textarea name="note" maxlength="2000">{{ record.correction.note if record.correction else '' }}</textarea></label>
+      <label><input type="checkbox" name="learn_note" value="1" {% if record.correction and record.correction.learn_note %}checked{% endif %}> 从复核说明提炼规则，即使预测和人工结论一致</label>
+      <button class="primary" type="submit">保存人工结论</button>
+    </form>
+    {% endif %}
+  </section>
+  {% if record.diagnosis %}<section><h2>偏差归因与记忆</h2><p class="text">{{ record.diagnosis.cause }}</p><ul>{% for rule in record.diagnosis.rules %}<li>{{ rule }}</li>{% endfor %}</ul>
+    {% if record.memory_enabled is not none %}<p>纠偏样例{{ '已启用' if record.memory_enabled else '已停用' }}</p>
+    <form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="revision" value="{{ record.revision }}">
+      <button name="action" value="{{ 'disable_memory' if record.memory_enabled else 'enable_memory' }}">{{ '停用样例' if record.memory_enabled else '重新启用样例' }}</button>
+      {% if record.memory_vector_version != vector_version %}<p>此样例使用旧向量版本。</p><button name="action" value="refresh_memory_vector">用当前模型重建向量</button>{% endif %}
+    </form>{% endif %}
+  </section>
+  {% elif record.correction and record.correction.learn %}
+    <section><p>人工结论已保存，等待归因与记忆更新。</p><form method="post">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="revision" value="{{ record.revision }}">
+      <button name="action" value="retry">重试诊断</button>
+    </form></section>
+  {% elif record.correction %}<p class="muted">人工结论已保存。</p>{% endif %}
+{% else %}
+  <h2>{{ '已复核' if reviewed else '待复核' }}评论</h2>
+  {% if reviewed and total %}<p><a href="{{ scoped_url('export_evaluation') }}">导出评测集草稿</a></p>{% endif %}
+  <form method="get">
+    <input type="hidden" name="reviewed" value="{{ 1 if reviewed else 0 }}">
+    <label>复核状态 <select name="reason">
+      <option value="">全部（{{ total }}）</option>
+      {% for key, label in reasons.items() %}
+        <option value="{{ key }}"{% if key == reason %} selected{% endif %}>{{ label }}（{{ totals[key] }}）</option>
+      {% endfor %}
+    </select></label>
+    <button>筛选</button>
+  </form>
+  {% for item in records %}<article>
+    <a href="{{ scoped_url('review', review_id=item.id) }}">{{ item.data.title or '打开复核' }}</a>
+    <p class="text">{{ item.text[:220] }}{% if item.text|length > 220 %}…{% endif %}</p>
+    <p class="muted">{{ item.data.direction }} · {{ item.reason }}{% if item.error and item.error != item.reason %} · {{ item.error }}{% endif %}</p>
+  </article>{% else %}<p>当前没有记录。</p>{% endfor %}
+  <nav>{% if page > 1 %}<a href="{{ scoped_url('index', reviewed=1 if reviewed else 0, reason=reason, page=page-1) }}">上一页</a>{% endif %}
+  {% if has_next %}<a href="{{ scoped_url('index', reviewed=1 if reviewed else 0, reason=reason, page=page+1) }}">下一页</a>{% endif %}</nav>
+{% endif %}
+{% endblock %}

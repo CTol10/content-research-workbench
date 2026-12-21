@@ -1,0 +1,201 @@
+{
+  "active_profile": "wechat_pc_calibrated",
+  "profiles": {
+    "wechat_pc_default_100": {
+      "meta": {
+        "wechat_version": "4.x",
+        "dpi_scale": 1.0,
+        "window_min_width": 900,
+        "window_min_height": 800
+      },
+      "wechat_main": {
+        "search_bar": {
+          "x_ratio": 0.14,
+          "y_ratio": 0.06
+        },
+        "result_open_entry": {
+          "x_ratio": 0.21,
+          "y_ratio": 0.22
+        }
+      },
+      "official": {
+        "comment_icon": {
+          "x_ratio": 0.5,
+          "y_ratio": 0.95
+        },
+        "comment_region": {
+          "left_ratio": 0.48,
+          "top_ratio": 0.2,
+          "width_ratio": 0.47,
+          "height_ratio": 0.7
+        }
+      },
+      "channels": {
+        "pause_video": {
+          "x_ratio": 0.43,
+          "y_ratio": 0.42
+        },
+        "comment_button": {
+          "x_ratio": 0.84,
+          "y_ratio": 0.76
+        },
+        "comment_panel_region": {
+          "left_ratio": 0.5,
+          "top_ratio": 0.0,
+          "width_ratio": 0.45,
+          "height_ratio": 0.78
+        }
+      }
+    },
+    "wechat_pc_default_125": {
+      "meta": {
+        "wechat_version": "4.x",
+        "dpi_scale": 1.25,
+        "window_min_width": 900,
+        "window_min_height": 800
+      },
+      "wechat_main": {
+        "search_bar": {
+          "x_ratio": 0.14,
+          "y_ratio": 0.06
+        },
+        "result_open_entry": {
+          "x_ratio": 0.21,
+          "y_ratio": 0.22
+        }
+      },
+      "official": {
+        "comment_icon": {
+          "x_ratio": 0.5,
+          "y_ratio": 0.95
+        },
+        "comment_region": {
+          "left_ratio": 0.48,
+          "top_ratio": 0.2,
+          "width_ratio": 0.47,
+          "height_ratio": 0.7
+        }
+      },
+      "channels": {
+        "pause_video": {
+          "x_ratio": 0.43,
+          "y_ratio": 0.42
+        },
+        "comment_button": {
+          "x_ratio": 0.84,
+          "y_ratio": 0.76
+        },
+        "comment_panel_region": {
+          "left_ratio": 0.5,
+          "top_ratio": 0.0,
+          "width_ratio": 0.45,
+          "height_ratio": 0.78
+        }
+      }
+    },
+    "wechat_pc_default_150": {
+      "meta": {
+        "wechat_version": "4.x",
+        "dpi_scale": 1.5,
+        "window_min_width": 900,
+        "window_min_height": 800
+      },
+      "wechat_main": {
+        "search_bar": {
+          "x_ratio": 0.14,
+          "y_ratio": 0.06
+        },
+        "result_open_entry": {
+          "x_ratio": 0.21,
+          "y_ratio": 0.22
+        }
+      },
+      "official": {
+        "comment_icon": {
+          "x_ratio": 0.5,
+          "y_ratio": 0.95
+        },
+        "comment_region": {
+          "left_ratio": 0.48,
+          "top_ratio": 0.2,
+          "width_ratio": 0.47,
+          "height_ratio": 0.7
+        }
+      },
+      "channels": {
+        "pause_video": {
+          "x_ratio": 0.43,
+          "y_ratio": 0.42
+        },
+        "comment_button": {
+          "x_ratio": 0.84,
+          "y_ratio": 0.76
+        },
+        "comment_panel_region": {
+          "left_ratio": 0.5,
+          "top_ratio": 0.0,
+          "width_ratio": 0.45,
+          "height_ratio": 0.78
+        }
+      }
+    },
+    "wechat_pc_calibrated": {
+      "meta": {
+        "wechat_version": "calibrated",
+        "dpi_scale": 1.0,
+        "calibrated_at": "2026-07-15T07:04:58.012886+00:00",
+        "window_rect": {
+          "left": 644,
+          "top": 408,
+          "width": 1474,
+          "height": 920
+        }
+      },
+      "wechat_main": {
+        "search_bar": {
+          "x_ratio": 0.1773,
+          "y_ratio": 0.065
+        },
+        "result_open_entry": {
+          "x_ratio": 1.1815,
+          "y_ratio": 0.2673
+        }
+      },
+      "official": {
+        "comment_icon": {
+          "x_ratio": 0.9517,
+          "y_ratio": 0.9432
+        },
+        "comment_region": {
+          "left_ratio": 0.7114,
+          "top_ratio": 0.1176,
+          "width_ratio": 0.2734,
+          "height_ratio": 0.7781
+        }
+      },
+      "channels": {
+        "pause_video": {
+          "x_ratio": 1.2006,
+          "y_ratio": 0.5011
+        },
+        "comment_button": {
+          "x_ratio": 0.964,
+          "y_ratio": 0.925
+        },
+        "comment_panel_region": {
+          "left_ratio": 0.7653,
+          "top_ratio": 0.162,
+          "width_ratio": 0.2246,
+          "height_ratio": 0.7391
+        },
+        "video_area": {
+          "left_ratio": 0.6886,
+          "top_ratio": 0.0913,
+          "width_ratio": 0.3005,
+          "height_ratio": 0.7793
+        },
+        "audio_device": ""
+      }
+    }
+  }
+}

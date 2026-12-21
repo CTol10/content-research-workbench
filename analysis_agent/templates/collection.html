@@ -1,0 +1,82 @@
+{% extends "workspace.html" %}
+{% block title %}采集任务{% endblock %}
+{% block head %}<script defer src="{{ url_for('static', filename='collection.js') }}"></script>{% endblock %}
+{% block content %}
+<header class="page-heading"><div><h1>{{ project.goal }}</h1><p>采集任务 · {{ project.sources|length }} 个来源</p></div>
+{% if summary %}<a href="{{ url_for('collection_results', job_id=job_id) }}">查看结果预览</a>{% endif %}</header>
+{% if excel_files and not running %}<h2>下载 Excel</h2><ul>
+  {% for path in excel_files %}<li><a href="{{ url_for('collection_excel', job_id=job_id, filename=path.name) }}">{{ path.name }}</a></li>{% endfor %}
+</ul>{% endif %}
+{% if report_history %}<details><summary>下载历史配置报告</summary><ul>
+  {% for path in report_history %}<li><a href="{{ url_for('historical_report', job_id=job_id, version=path.stem) }}">配置 {{ path.stem[:12] }}{% if '-' in path.stem %} · 归档 {{ path.stem.split('-')[1][:8] }}{% endif %}</a>
+    {% if path.stem in archived_projects %} · <a href="{{ url_for('historical_report', job_id=job_id, version=path.stem, format='project') }}">下载项目配置</a>
+    · <a href="{{ scoped_url('project', archive=path.stem) }}">在原任务打开历史配置</a>{% endif %}</li>{% endfor %}
+</ul></details>{% endif %}
+{% set discovered = project.sources | selectattr('discovery', 'defined') | list %}
+{% if discovered %}<details><summary>查看搜索来源和初筛依据</summary><ul>
+  {% for source in discovered %}<li><a href="{{ source.url }}" target="_blank" rel="noopener noreferrer">{{ source.title or source.url }}</a>
+    {% if source.discovery.queries %}<p>命中的搜索词 {{ source.discovery.queries | join('、') }}</p>{% endif %}
+    {% if source.discovery.reason %}<p>{{ source.discovery.reason }}</p>{% endif %}
+  </li>{% endfor %}
+</ul></details>{% endif %}
+{% if login_request %}
+<section class="panel" aria-labelledby="collection-login-heading">
+  <h2 id="collection-login-heading">采集已暂停，等待人工登录</h2>
+  <p role="status">{{ login_request.message }}</p>
+  <p class="text">{{ login_request.url }}</p>
+  {% if login_submitted %}
+    <p role="status">已收到操作，正在处理。</p>
+  {% elif login_token %}
+    <p>在新打开的专用浏览器窗口完成登录，保持窗口开启，然后回到这里点击「已登录，继续采集」。</p>
+    <form method="post" data-collection-action><input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="login_token" value="{{ login_token }}">
+      <button class="primary" name="action" value="login_continue">已登录，继续采集</button>
+      <button class="secondary" name="action" value="login_cancel">关闭登录窗口，保持暂停</button>
+    </form>
+  {% elif running %}
+    <p role="status">正在准备登录窗口。</p>
+  {% else %}
+    <form method="post" data-collection-action><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="primary" name="action" value="login_open">打开登录窗口</button>
+      <button class="secondary" name="action" value="login_skip">跳过此来源</button>
+    </form>
+  {% endif %}
+</section>
+{% elif running %}
+<p role="status" class="running">{{ '正在分析导入的帖子。' if importing else '正在重分析已保存的帖子。' if pending_candidate or reanalyzing else '正在搜索公开帖子并筛选相关来源。' if not project.sources else '正在采集和分析。' }}</p>
+{% if progress %}<p>已处理 {{ progress.processed }} / {{ progress.total }} 个帖子，失败 {{ progress.failed }} 个，已跳过 {{ progress.skipped }} 个。</p>{% endif %}
+{% elif pending_candidate %}
+<p role="status">当前仍显示原配置结果。{% if result and result.available == 0 %}没有已保存的帖子可重分析。{% elif result %}本轮处理 {{ result.processed }} 个帖子，剩余 {{ result.remaining }} 个。{% else %}本轮重分析未生成完成记录。{% endif %}</p>
+{% elif result and result.operation == 'replay' %}
+<p>新配置已启用。</p>
+{% elif result and result.operation == 'reanalyze' %}
+<p>本轮重分析处理 {{ result.processed }} 个帖子，剩余 {{ result.remaining }} 个。</p>
+{% elif result and result.operation == 'import_posts' %}
+<p>本轮分析 {{ result.processed }} 个导入帖子，跳过 {{ result.skipped|default(0) }} 个已完成帖子，剩余 {{ result.remaining }} 个。</p>
+{% elif result and result.search_error %}
+<p role="alert">{{ result.search_error }}</p>
+{% elif result %}
+<p>本轮处理 {{ result.processed }} 个来源，剩余 {{ result.remaining }} 个。</p>
+{% else %}
+<p>本轮未生成完成记录。可续跑，或查看任务目录中的 collection.log。</p>
+{% endif %}
+{% if result and result.failed_posts %}<details open><summary>{{ '查看重分析失败的帖子' if result.operation in ['replay', 'reanalyze'] else '查看未完成的帖子' }}</summary><ul>
+  {% for post in result.failed_posts %}<li>{% if supported_url(post.url) %}<a href="{{ post.url }}" target="_blank" rel="noopener noreferrer">{{ post.url }}</a>{% else %}{{ post.url }}{% endif %}
+    {% if post.error and post.error != '方向待确认' %} · {{ post.error }}{% elif post.comment_errors %} · {{ post.comment_errors }} 条评论分析失败{% endif %}</li>{% endfor %}
+</ul></details>{% endif %}
+{% if summary %}
+<h2>已保存的舆情结果</h2>
+<p>已有 {{ summary.totals.posts }} 个帖子、{{ summary.totals.comments }} 条评论，{{ summary.totals.unresolved }} 条待判定。</p>
+<ul>{% for post in summary.posts %}<li>{{ post.title or post.url }} · {{ post.model_direction }} · {{ post.comments|length }} 条{% if post.comment_warning %} · {{ post.comment_warning }}{% endif %}</li>{% endfor %}</ul>
+<p><a href="{{ url_for('collection_results', job_id=job_id) }}">查看舆情报告</a> · <a href="{{ scoped_url('index') }}">复核此任务</a> · <a href="{{ url_for('collection', job_id=job_id, format='json') }}">下载舆情结果 JSON</a></p>
+{% endif %}
+{% set incomplete = summary and (summary.coverage.pending_urls or summary.posts|selectattr('comment_warning')|list or summary.posts|selectattr('transcription_incomplete')|list) %}
+{% if not running and not login_request and (pending_candidate or not result or (result.remaining and not reanalyzing) or incomplete) %}
+<form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button>{{ '继续分析导入内容' if importing else '继续重分析' if pending_candidate else '重试搜索' if not project.sources else '继续采集' }}</button>
+{% if pending_candidate %}<button name="action" value="discard_candidate">放弃本次配置变更</button>{% endif %}</form>
+{% endif %}
+{% if not running %}<p><a href="{{ scoped_url('project') }}">追加来源</a></p>{% endif %}
+{% if not running and not pending_candidate and summary and summary.totals.posts %}
+<form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button name="action" value="reanalyze">按当前配置重分析</button></form>
+{% endif %}
+{% endblock %}

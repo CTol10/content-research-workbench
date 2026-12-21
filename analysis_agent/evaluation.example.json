@@ -1,0 +1,31 @@
+[
+  {
+    "post": {"url": "fixture:hotel-pillow", "title": "周末住了一晚酒店", "body": "大堂刚翻新。", "narration": "两种枕头都偏硬，早上起来脖子疼。"},
+    "direction": "hotel",
+    "comments": [
+      {"text": "我也是，起来脖子都僵了。", "label": {"tags": {"睡眠": "负面"}, "has_comparison": "否"}},
+      {"text": "一晚多少钱？", "label": {"tags": {"价格": "中性"}, "has_comparison": "否"}}
+    ]
+  },
+  {
+    "post": {"url": "fixture:restaurant-wait", "title": "新开的面馆", "body": "面条很筋道，周末排队四十分钟。", "narration": ""},
+    "direction": "restaurant",
+    "comments": [
+      {"text": "这口感值得去，但排这么久我接受不了。", "label": {"tags": {"口味": "正面", "等候": "负面"}, "has_comparison": "否"}}
+    ]
+  },
+  {
+    "post": {"url": "fixture:tech-battery", "title": "两台手机出差对比", "body": "第一台充电快。", "narration": "第二台早晨满电，晚上还有四成，第一台下午就要补电。"},
+    "direction": "consumer_tech",
+    "comments": [
+      {"text": "同样出差，还是第二台省心。", "label": {"tags": {"续航充电": "正面"}, "has_comparison": "是"}}
+    ]
+  },
+  {
+    "post": {"url": "fixture:unknown", "title": "周日随手拍", "body": "今天的云很好看。", "narration": ""},
+    "direction": "unknown",
+    "comments": [
+      {"text": "真漂亮。", "label": {"tags": {}, "has_comparison": "否"}}
+    ]
+  }
+]
