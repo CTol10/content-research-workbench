@@ -1,6 +1,7 @@
 """Detect an installed Chromium-compatible browser channel."""
 
 import logging
+import os
 import sys
 from pathlib import Path
 
@@ -67,3 +68,15 @@ def get_browser_channel() -> str | None:
         _CACHED_CHANNEL = detect_browser_channel()
         _CHANNEL_PROBED = True
     return _CACHED_CHANNEL
+
+
+def select_browser_channel() -> str | None:
+    """Return an explicit env override or the installed channel, if any.
+
+    Returning None lets Playwright use its bundled Chromium, which is what the
+    container image installs.
+    """
+    configured = os.environ.get("RESEARCH_BROWSER_CHANNEL", "").strip()
+    if configured:
+        return None if configured.lower() == "none" else configured
+    return get_browser_channel()

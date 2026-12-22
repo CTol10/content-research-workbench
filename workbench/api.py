@@ -202,6 +202,10 @@ def create_app(
     api_token: str | None = None,
     rate_limit: RateLimiter | None = None,
 ) -> FastAPI:
+    if not isinstance(api_token, str) or not api_token.strip():
+        raise ValueError("工作台必须配置非空的访问令牌")
+    api_token = api_token.strip()
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.index = index
@@ -226,10 +230,8 @@ def create_app(
 
     @app.middleware("http")
     async def same_origin(request: Request, call_next):
-        if (
-            api_token
-            and request.url.path.startswith("/api")
-            and not secrets.compare_digest(request.headers.get("authorization", ""), f"Bearer {api_token}")
+        if request.url.path.startswith("/api") and not secrets.compare_digest(
+            request.headers.get("authorization", ""), f"Bearer {api_token}"
         ):
             return JSONResponse({"detail": "需要有效的访问令牌"}, status_code=401)
         if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
@@ -319,7 +321,8 @@ def create_app(
     @api.post("/source-search/from-draft")
     def draft_source_search(payload: DraftSearchRequest, background: BackgroundTasks):
         """底表获取子代理：草稿信息齐备时自动检索，缺日期/来源时返回询问项。"""
-        plan = acquisition.plan(payload.project)
+        project = validate_project(payload.project)
+        plan = acquisition.plan(project)
         answers = payload.overrides or {}
         start = answers.get("start") or plan["start"]
         end = answers.get("end") or plan["end"]
@@ -438,7 +441,7 @@ def create_app(
     @api.post("/jobs/{job_id}/reviews/{review_id}")
     def save_review(job_id: UUID, review_id: str, payload: ReviewRequest):
         agent = jobs.agent(job_id)
-        agent.review(review_id, **payload.model_dump())
+        agent.review(review_id, **payload.model_dump(), diagnose=False)
         return agent.store.get(review_id)
 
     @api.post("/jobs/{job_id}/reviews/{review_id}/diagnose")

@@ -7,13 +7,24 @@ import os
 import re
 import tempfile
 from pathlib import Path
+from urllib.parse import urljoin
 
 import httpx
 
 import config
 from analysis_agent.model_http import post_json
+from scrapers.url_safety import validate_public_url
 
 logger = logging.getLogger(__name__)
+REDIRECT_STATUSES = {301, 302, 303, 307, 308}
+
+
+def _redirect_target(response, current: str) -> str:
+    location = response.headers.get("location")
+    if not location:
+        raise ValueError("下载重定向缺少地址")
+    return urljoin(current, location)
+
 
 # 模型对「整段音频/视频无人口播（仅 BGM/音乐/环境音）」的约定返回值
 _NO_NARRATION_MARKERS = {
@@ -111,36 +122,45 @@ class VideoProcessor:
     def _download_to(self, url: str, video_path: str, headers: dict) -> bool:
         """Single download attempt. Returns True on success."""
         try:
-            with httpx.Client(timeout=config.VIDEO_DOWNLOAD_TIMEOUT, follow_redirects=True, headers=headers) as client:
-                with client.stream("GET", url) as response:
-                    response.raise_for_status()
+            current = url
+            validate_public_url(current)
+            with httpx.Client(timeout=config.VIDEO_DOWNLOAD_TIMEOUT, follow_redirects=False, headers=headers) as client:
+                for _ in range(5):
+                    validate_public_url(current)
+                    with client.stream("GET", current) as response:
+                        if response.status_code in REDIRECT_STATUSES:
+                            current = _redirect_target(response, current)
+                            continue
+                        response.raise_for_status()
 
-                    content_type = response.headers.get("content-type", "")
-                    if "text/html" in content_type:
-                        logger.warning(f"Video URL returned HTML (likely blocked): {content_type}")
-                        return False
-
-                    content_length = response.headers.get("content-length")
-                    if content_length:
-                        size_mb = int(content_length) / (1024 * 1024)
-                        if size_mb > config.MAX_VIDEO_SIZE_MB:
-                            logger.warning(f"Video too large: {size_mb:.1f}MB > {config.MAX_VIDEO_SIZE_MB}MB limit")
+                        content_type = response.headers.get("content-type", "")
+                        if "text/html" in content_type:
+                            logger.warning(f"Video URL returned HTML (likely blocked): {content_type}")
                             return False
 
-                    downloaded = 0
-                    max_bytes = config.MAX_VIDEO_SIZE_MB * 1024 * 1024
-                    with open(video_path, "wb") as f:
-                        for chunk in response.iter_bytes(chunk_size=8192):
-                            downloaded += len(chunk)
-                            if downloaded > max_bytes:
-                                logger.warning("Video download exceeded size limit, aborting")
-                                f.close()
-                                os.unlink(video_path)
+                        content_length = response.headers.get("content-length")
+                        if content_length:
+                            size_mb = int(content_length) / (1024 * 1024)
+                            if size_mb > config.MAX_VIDEO_SIZE_MB:
+                                logger.warning(f"Video too large: {size_mb:.1f}MB > {config.MAX_VIDEO_SIZE_MB}MB limit")
                                 return False
-                            f.write(chunk)
 
-            logger.info(f"Video downloaded: {video_path} ({downloaded / 1024 / 1024:.1f}MB)")
-            return True
+                        downloaded = 0
+                        max_bytes = config.MAX_VIDEO_SIZE_MB * 1024 * 1024
+                        with open(video_path, "wb") as f:
+                            for chunk in response.iter_bytes(chunk_size=8192):
+                                downloaded += len(chunk)
+                                if downloaded > max_bytes:
+                                    logger.warning("Video download exceeded size limit, aborting")
+                                    f.close()
+                                    os.unlink(video_path)
+                                    return False
+                                f.write(chunk)
+
+                    logger.info(f"Video downloaded: {video_path} ({downloaded / 1024 / 1024:.1f}MB)")
+                    return True
+            logger.warning("Video download exceeded redirect limit")
+            return False
 
         except Exception as e:
             logger.warning(f"Video download failed: {e}")
@@ -741,31 +761,40 @@ class VideoProcessor:
             headers["Referer"] = f"{parsed.scheme}://{parsed.hostname}/"
 
         try:
-            with httpx.Client(timeout=config.VIDEO_DOWNLOAD_TIMEOUT, follow_redirects=True, headers=headers) as client:
-                with client.stream("GET", url) as response:
-                    response.raise_for_status()
+            current = url
+            validate_public_url(current)
+            with httpx.Client(timeout=config.VIDEO_DOWNLOAD_TIMEOUT, follow_redirects=False, headers=headers) as client:
+                for _ in range(5):
+                    validate_public_url(current)
+                    with client.stream("GET", current) as response:
+                        if response.status_code in REDIRECT_STATUSES:
+                            current = _redirect_target(response, current)
+                            continue
+                        response.raise_for_status()
 
-                    content_length = response.headers.get("content-length")
-                    if content_length:
-                        size_mb = int(content_length) / (1024 * 1024)
-                        if size_mb > config.MAX_VIDEO_SIZE_MB:
-                            logger.warning(f"Audio too large: {size_mb:.1f}MB limit")
-                            return None
-
-                    downloaded = 0
-                    max_bytes = config.MAX_VIDEO_SIZE_MB * 1024 * 1024
-                    with open(audio_path, "wb") as f:
-                        for chunk in response.iter_bytes(chunk_size=8192):
-                            downloaded += len(chunk)
-                            if downloaded > max_bytes:
-                                logger.warning("Audio download exceeded size limit")
-                                f.close()
-                                os.unlink(audio_path)
+                        content_length = response.headers.get("content-length")
+                        if content_length:
+                            size_mb = int(content_length) / (1024 * 1024)
+                            if size_mb > config.MAX_VIDEO_SIZE_MB:
+                                logger.warning(f"Audio too large: {size_mb:.1f}MB limit")
                                 return None
-                            f.write(chunk)
 
-            logger.info(f"Audio downloaded: {audio_path} ({downloaded / 1024 / 1024:.1f}MB)")
-            return audio_path
+                        downloaded = 0
+                        max_bytes = config.MAX_VIDEO_SIZE_MB * 1024 * 1024
+                        with open(audio_path, "wb") as f:
+                            for chunk in response.iter_bytes(chunk_size=8192):
+                                downloaded += len(chunk)
+                                if downloaded > max_bytes:
+                                    logger.warning("Audio download exceeded size limit")
+                                    f.close()
+                                    os.unlink(audio_path)
+                                    return None
+                                f.write(chunk)
+
+                    logger.info(f"Audio downloaded: {audio_path} ({downloaded / 1024 / 1024:.1f}MB)")
+                    return audio_path
+            logger.warning("Audio download exceeded redirect limit")
+            return None
 
         except Exception as e:
             logger.warning(f"Audio download failed: {e}")

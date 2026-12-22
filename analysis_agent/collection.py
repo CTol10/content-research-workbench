@@ -1,13 +1,33 @@
 import asyncio
 import json
+import logging
 import sqlite3
 import sys
+import time
 from pathlib import Path
 
 import config
 from analysis_agent.pipeline import AnalysisAgent
 from analysis_agent.project import discover, load_project, write_input
 from analysis_agent.settings import encode, post_key, post_keys, source_aliases
+
+logger = logging.getLogger(__name__)
+
+
+def write_worker_error(directory: Path, stage: str, error: Exception) -> None:
+    """Persist a small, user-visible failure record for the workbench."""
+    payload = {
+        "stage": stage,
+        "error_type": type(error).__name__,
+        "message": str(error)[:500],
+        "created": time.time(),
+    }
+    temporary = directory / "worker-error.tmp"
+    try:
+        temporary.write_text(encode(payload), encoding="utf-8")
+        temporary.replace(directory / "worker-error.json")
+    except OSError:
+        logger.exception("写入 worker 错误记录失败")
 
 
 def collect(project_path, directory, *, resume=False, process_video=True, pages=None, source_search=False):
@@ -173,13 +193,20 @@ def main(directory=None):
     directory = Path(directory if directory is not None else sys.argv[1]).resolve()
     lock = sqlite3.connect(directory.parent / "worker.sqlite", timeout=0)
     job_lock = sqlite3.connect(directory / "worker.sqlite", timeout=0)
+    stage = "lock"
     try:
         lock.execute("BEGIN EXCLUSIVE")
         job_lock.execute("BEGIN EXCLUSIVE")
+        stage = "run"
         result = run_job(directory)
+        stage = "result"
         temporary = directory / "result.tmp"
         temporary.write_text(encode(result), encoding="utf-8")
         temporary.replace(directory / "result.json")
+    except Exception as error:
+        logger.exception("采集 worker 执行失败（阶段：%s）", stage)
+        write_worker_error(directory, stage, error)
+        raise
     finally:
         job_lock.close()
         lock.close()

@@ -43,11 +43,11 @@ workflow:
 
   # ── Phase 2: 一键执行（推荐） ──────────────────────────────
   - phase: run
-    description: 一条命令完成登录检查+自动登录+抓取，无需 agent 协调多步
+    description: 一条命令完成登录检查+引导登录+抓取，登录结果需用户确认
     entry_condition: 环境准备完成
-    sandbox_required: false  # 需要打开浏览器窗口
+    sandbox_required: true  # 默认在沙箱内执行；如浏览器受限，等待人工明确授权
     strategy: |
-      **推荐使用 --run，一条命令搞定全流程：**
+      **推荐使用 --run，一条命令完成登录与抓取：**
 
       - **链接 ≤ 20 条**：直接跑完
         ```bash
@@ -65,12 +65,12 @@ workflow:
         done
         ```
 
-      **--run 自动处理：**
+      **--run 处理流程：**
       1. 检查各平台 Cookie 是否存在
-      2. 缺失的平台 → 自动打开浏览器
-      3. 用户在浏览器中登录 → 自动检测登录成功（URL 变化）
-      4. 自动保存 Cookie → 自动开始抓取
-      5. 无需 agent 协调多步命令，无需用户文字确认
+      2. 缺失的平台 → 打开浏览器
+      3. 用户在浏览器中登录 → 等待用户明确确认登录成功
+      4. 保存 Cookie → 开始抓取
+      5. agent 负责协调命令与状态展示，但不得代替用户确认登录结果
     blocking: true
 
   # ── Phase 3: 抓取数据 ──────────────────────────────────────
@@ -229,13 +229,13 @@ rules:
       如果缺失，必须先执行 login_flow。
     violation_message: "违规：Cookie 缺失就开始抓取。请先完成登录流程。"
 
-  - id: login-no-sandbox
-    description: 登录流程必须禁用沙箱
+  - id: login-browser-permission
+    description: 打开可见浏览器或调整执行权限前必须获得用户明确批准
     enforcement: hard
     check: |
-      执行 --login-open 和 --login 命令时，必须在 Bash 工具中设置 dangerouslyDisableSandbox: true。
-      沙箱模式会阻止 Playwright 打开可见的浏览器窗口，导致用户无法手动登录。
-    violation_message: "违规：登录命令未禁用沙箱。Playwright 需要打开浏览器窗口，请设置 dangerouslyDisableSandbox: true。"
+      需要打开可见浏览器、更改沙箱设置或提升执行权限时，必须先向用户说明原因并等待用户明确批准。
+      agent 不得自行预设、绕过或替代用户授予此类权限。
+    violation_message: "违规：未获得用户明确批准就更改沙箱/执行权限或打开可见浏览器。"
 
   # ── 分类质量约束 ────────────────────────────────────────────
   - id: consistent-tags

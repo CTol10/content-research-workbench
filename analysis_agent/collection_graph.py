@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import os
 from contextlib import AsyncExitStack
 from typing import TypedDict
 from urllib.parse import urlsplit
@@ -18,6 +19,17 @@ from scrapers.browser_mcp import browser_server
 from scrapers.public_web import PublicWebScraper
 
 logger = logging.getLogger(__name__)
+
+
+def _login_wait_timeout() -> float:
+    raw = os.environ.get("RESEARCH_LOGIN_TIMEOUT_SECONDS", "300").strip()
+    try:
+        return max(1.0, float(raw))
+    except ValueError:
+        return 300.0
+
+
+LOGIN_WAIT_TIMEOUT = _login_wait_timeout()
 
 
 class CollectionState(TypedDict, total=False):
@@ -188,7 +200,11 @@ async def prepare_collection(directory, project, options, *, discover, open_serv
                         await client.navigate(request["url"], visible_session, css_selector="title")
                     except Exception as error:
                         logger.warning("登录页面首次导航未完成 (%s): %s", type(error).__name__, error)
+                    timeout = float(options.get("login_timeout", LOGIN_WAIT_TIMEOUT))
+                    deadline = asyncio.get_running_loop().time() + max(0.0, timeout)
                     while not login_signal.exists():
+                        if asyncio.get_running_loop().time() >= deadline:
+                            return {"login": {**request, "message": "等待登录超时，请重新打开登录窗口。"}}
                         await asyncio.sleep(0.5)
                     if login_signal.read_text(encoding="utf-8") == "cancel":
                         return {"login": request}

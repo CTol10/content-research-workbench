@@ -354,20 +354,32 @@ class Store:
         review["direction"] = review["direction"] or review["data"]["direction"]
         return review
 
-    def correct(self, review_id, revision, correction):
+    def correct(self, review_id, revision, correction, *, reset_feedback=True):
         with self.connection() as db:
-            changed = db.execute(
-                """
-                UPDATE reviews SET correction=json_set(?, '$.memory_enabled', coalesce(
-                    (SELECT enabled FROM memory WHERE review_id=reviews.id),
-                    json_extract(correction, '$.memory_enabled'), 1)),
-                    diagnosis=NULL, revision=revision+1 WHERE id=? AND revision=?
-            """,
-                (encode(correction), review_id, revision),
-            ).rowcount
+            if reset_feedback:
+                changed = db.execute(
+                    """
+                    UPDATE reviews SET correction=json_set(?, '$.memory_enabled', coalesce(
+                        (SELECT enabled FROM memory WHERE review_id=reviews.id),
+                        json_extract(correction, '$.memory_enabled'), 1)),
+                        diagnosis=NULL, revision=revision+1 WHERE id=? AND revision=?
+                """,
+                    (encode(correction), review_id, revision),
+                ).rowcount
+            else:
+                changed = db.execute(
+                    """
+                    UPDATE reviews SET correction=json_set(?, '$.memory_enabled', coalesce(
+                        (SELECT enabled FROM memory WHERE review_id=reviews.id),
+                        json_extract(correction, '$.memory_enabled'), 1)),
+                        revision=revision+1 WHERE id=? AND revision=?
+                """,
+                    (encode(correction), review_id, revision),
+                ).rowcount
             if not changed:
                 raise ValueError("该记录已更新，请刷新后重试")
-            db.execute("DELETE FROM memory WHERE review_id=?", (review_id,))
+            if reset_feedback:
+                db.execute("DELETE FROM memory WHERE review_id=?", (review_id,))
         return revision + 1
 
     def migrate_feedback_schemas(self, previous, current):

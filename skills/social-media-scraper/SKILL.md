@@ -27,8 +27,8 @@ python skills/social-media-scraper/src/main.py --setup
 ```bash
 python skills/social-media-scraper/src/main.py --run --input path/to/input.xlsx
 ```
-自动检查登录状态，缺失的平台会打开浏览器，登录成功后自动保存 Cookie 并开始抓取。
-无需分步操作，无需 agent 协调。
+自动检查登录状态，缺失的平台会打开浏览器；用户完成登录并明确确认后保存 Cookie 并开始抓取。
+无需 agent 协调多步命令，但登录确认仍需用户参与。
 
 ## 完整工作流
 
@@ -66,15 +66,15 @@ python skills/social-media-scraper/src/main.py --setup
 python skills/social-media-scraper/src/main.py --run --input path/to/input.xlsx
 ```
 
-`--run` 自动处理：
+`--run` 处理流程：
 1. 检查各平台 Cookie 是否存在
-2. 缺失的平台 → 自动打开浏览器
-3. 用户在浏览器中登录 → 自动检测登录成功（URL 变化）
-4. 自动保存 Cookie → 自动开始抓取
+2. 缺失的平台 → 打开浏览器
+3. 用户在浏览器中登录 → 等待用户明确确认登录成功
+4. 保存 Cookie → 开始抓取
 
-**无需分步操作，无需 agent 协调，无需用户文字确认。**
+**登录确认不可省略；agent 不得在未获确认时自动保存 Cookie。**
 
-**⚠️ 沙箱要求：`--run` 必须禁用沙箱（`dangerouslyDisableSandbox: true`）。**
+**⚠️ 浏览器权限说明：如当前执行环境无法打开可见浏览器，agent 必须先说明原因并请求用户明确授权，不得自行更改沙箱或执行权限设置。**
 
 ### Phase 3: 抓取数据
 
@@ -189,7 +189,7 @@ Agent 处理完抓取结果后，输出 Excel 应包含以下 3 个 Sheet：
 
 ### --run (一键执行，推荐)
 
-自动检查登录 + 自动登录 + 抓取，一条命令搞定：
+自动检查登录 + 引导登录 + 抓取，登录结果需用户明确确认：
 ```bash
 python skills/social-media-scraper/src/main.py --run --input path/to/input.xlsx
 python skills/social-media-scraper/src/main.py --run --input path/to/input.xlsx --resume --batch-size 20

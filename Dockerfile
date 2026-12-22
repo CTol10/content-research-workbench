@@ -10,17 +10,21 @@ RUN npm run build
 FROM python:3.12-slim AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1
+    PIP_NO_CACHE_DIR=1 \
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
+    RESEARCH_BROWSER_CHANNEL=none
 WORKDIR /app
 
 COPY requirements.lock ./
 RUN pip install -r requirements.lock \
-    && python -m playwright install --with-deps chromium
+    && python -m playwright install --with-deps chromium \
+    && chmod -R a+rX /ms-playwright
 
 RUN useradd --create-home --uid 10001 appuser
 COPY . .
 COPY --from=frontend /app/frontend/dist ./frontend/dist
-RUN mkdir -p /app/output && chown -R appuser:appuser /app/output
+RUN mkdir -p /app/output /app/cookies /app/logs \
+    && chown -R appuser:appuser /app/output /app/cookies /app/logs
 
 USER appuser
 EXPOSE 8765

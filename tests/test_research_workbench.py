@@ -83,10 +83,12 @@ def test_native_search_exports_partial_results_without_index_key(tmp_path, monke
         return []
 
     batches = SourceBatches(tmp_path / "source-search", search=partial(search_posts, native=collect, index=empty_index))
-    app = create_app(Jobs(tmp_path), source_batches=batches, allowed_hosts=("testserver",))
+    app = create_app(Jobs(tmp_path), source_batches=batches, allowed_hosts=("testserver",), api_token="secret")
+    auth = {"Authorization": "Bearer secret"}
     with TestClient(app) as client:
         response = client.post(
             "/api/source-search",
+            headers=auth,
             json={
                 "keywords": ["青禾酒店"],
                 "platforms": [WEIBO, BILIBILI, "搜狐号"],
@@ -96,7 +98,7 @@ def test_native_search_exports_partial_results_without_index_key(tmp_path, monke
         )
         assert response.status_code == 202
         path = f"/api/source-search/{response.json()['id']}"
-        batch = client.get(path).json()
+        batch = client.get(path, headers=auth).json()
         assert batch["state"] == "completed"
         assert batch["completed"] == batch["total"]
         assert batch["native_reports"][1]["error"] == "B站搜索不可用"
@@ -104,7 +106,8 @@ def test_native_search_exports_partial_results_without_index_key(tmp_path, monke
         assert batch["native_reports"][2]["matched"] == 0
         assert "兜底" in batch["index_error"]
         assert [row["published"] for row in batch["rows"]] == ["2026-05-01T00:00:00+08:00"]
-        response = client.get(path + "/export")
+        assert client.get(path + "/export").status_code == 401
+        response = client.get(path + "/export", headers=auth)
         assert response.status_code == 200
         with BytesIO(response.content) as stream:
             workbook = load_workbook(stream, read_only=True)
@@ -172,9 +175,11 @@ def test_workbench_api_indexes_imported_analysis_and_answers(tmp_path, monkeypat
         tool_model=fixture_model,
         embed=embed,
         allowed_hosts=("testserver",),
+        api_token="secret",
     )
+    auth = {"Authorization": "Bearer secret"}
     with TestClient(app) as client:
-        project = client.get("/api/project/default").json()
+        project = client.get("/api/project/default", headers=auth).json()
         payload = {
             "project": project,
             "posts": [
@@ -184,18 +189,28 @@ def test_workbench_api_indexes_imported_analysis_and_answers(tmp_path, monkeypat
                 }
             ],
         }
-        created = client.post("/api/jobs", json=payload)
+        created = client.post("/api/jobs", headers=auth, json=payload)
         assert created.status_code == 202, created.text
-        assert client.post("/api/jobs", json=payload, headers={"Origin": "https://example.org"}).status_code == 403
+        assert (
+            client.post("/api/jobs", headers={**auth, "Origin": "https://example.org"}, json=payload).status_code == 403
+        )
         path = f"/api/jobs/{created.json()['id']}"
-        assert client.get(f"{path}/report").json()["totals"]["comments"] == 1
-        assert client.post(f"{path}/questions", json={"question": "隔音如何"}).status_code == 400
-        indexed = client.post(f"{path}/evidence", json={})
+        assert client.get(f"{path}/report", headers=auth).json()["totals"]["comments"] == 1
+        assert client.post(f"{path}/questions", headers=auth, json={"question": "隔音如何"}).status_code == 400
+        indexed = client.post(f"{path}/evidence", headers=auth, json={})
         assert indexed.json()["chunks"] == 2
-        answer = client.post(f"{path}/questions", json={"question": "隔音如何"})
+        answer = client.post(f"{path}/questions", headers=auth, json={"question": "隔音如何"})
         assert answer.status_code == 200, answer.text
         assert answer.json()["citations"][0]["text"] == "走廊隔音不太好"
         assert answer.json()["tool_trace"] == ["search_evidence", "read_evidence"]
+        assert client.get(f"{path}/export").status_code == 401
+        exported = client.get(f"{path}/export", headers=auth)
+        assert exported.status_code == 200
+        assert exported.headers["content-type"].startswith("application/vnd.openxmlformats-officedocument")
+        with BytesIO(exported.content) as stream:
+            workbook = load_workbook(stream, read_only=True)
+            assert workbook.sheetnames == ["原始底表", "评论+标签+情感", "正文内容+标签+情感"]
+            workbook.close()
 
 
 def test_tool_arguments_and_citations_are_scoped():
@@ -276,6 +291,99 @@ def test_default_token_is_generated_when_not_configured():
     assert generated and again_generated
     assert len(first) >= 32 and first != second
     assert (explicit, explicit_generated) == ("configured", False)
+
+
+def test_create_app_requires_non_empty_access_token(tmp_path):
+    for token in (None, "", "   "):
+        with pytest.raises(ValueError, match="访问令牌"):
+            create_app(Jobs(tmp_path), allowed_hosts=("testserver",), api_token=token)
+
+
+def test_from_draft_rejects_invalid_project_payload(tmp_path):
+    app = create_app(Jobs(tmp_path), allowed_hosts=("testserver",), api_token="secret")
+    auth = {"Authorization": "Bearer secret"}
+    with TestClient(app) as client:
+        response = client.post("/api/v1/source-search/from-draft", headers=auth, json={"project": {}, "overrides": {}})
+    assert response.status_code == 400
+
+
+def test_review_api_saves_before_diagnosis_and_retains_state_on_failure(tmp_path, monkeypatch):
+    app = create_app(Jobs(tmp_path), allowed_hosts=("testserver",), api_token="secret")
+    auth = {"Authorization": "Bearer secret"}
+    with TestClient(app) as client:
+        project = client.get("/api/project/default", headers=auth).json()
+        job_id = uuid4()
+        directory = tmp_path / job_id.hex
+        directory.mkdir()
+        (directory / "project.json").write_text(json.dumps(project), encoding="utf-8")
+        calls = []
+
+        def complete(prompt, data):
+            calls.append(data)
+            if "sources" in data:
+                return {"direction": "hotel", "target": "合成酒店", "summary": "摘要"}
+            if "correction" in data:
+                raise ValueError("diagnosis unavailable")
+            return {"tags": {"价格": "中性"}, "has_comparison": "否"}
+
+        embed = Embeddings()
+        embed.model = ""
+        embed.version = "test-ngram"
+        agent = AnalysisAgent(db_path=directory / "analysis.sqlite", project=project, complete=complete, embed=embed)
+        post = {
+            "url": "https://www.douyin.com/video/123",
+            "title": "合成酒店样本",
+            "body": "价格偏高",
+            "narration": "",
+        }
+        record = agent.analyze_post(post, ["价格太贵"])["records"][0]
+        calls_before = len(calls)
+        monkeypatch.setattr("workbench.jobs.AnalysisAgent", lambda **kwargs: agent)
+
+        save = client.post(
+            f"/api/v1/jobs/{job_id}/reviews/{record['id']}",
+            headers=auth,
+            json={
+                "revision": 0,
+                "direction": "hotel",
+                "label": {"tags": {"价格": "负面"}, "has_comparison": "否"},
+                "note": "明确表达不满",
+                "target": "合成酒店",
+            },
+        )
+        assert save.status_code == 200, save.text
+        saved = save.json()
+        assert saved["revision"] == 1
+        assert saved["correction"]["learn"] is True
+        assert saved["correction"]["label"]["tags"]["价格"] == "负面"
+        assert saved["diagnosis"] is None
+        assert len(calls) == calls_before
+
+        diagnose = client.post(f"/api/v1/jobs/{job_id}/reviews/{record['id']}/diagnose", headers=auth, json={})
+        assert diagnose.status_code == 400
+        after = client.get(f"/api/v1/jobs/{job_id}/reviews/{record['id']}", headers=auth).json()
+        assert after["revision"] == 1
+        assert after["correction"]["label"]["tags"]["价格"] == "负面"
+        assert after["diagnosis"] is None
+
+
+def test_database_url_encodes_password_from_compose_environment(monkeypatch):
+    from workbench.__main__ import _database_url
+
+    for key in (
+        "RESEARCH_DATABASE_URL",
+        "RESEARCH_POSTGRES_PASSWORD",
+        "RESEARCH_POSTGRES_USER",
+        "RESEARCH_POSTGRES_HOST",
+        "RESEARCH_POSTGRES_PORT",
+        "RESEARCH_POSTGRES_DB",
+    ):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("RESEARCH_POSTGRES_PASSWORD", "p@ss:word/with?chars")
+    url = _database_url()
+    assert url == "postgresql://research:p%40ss%3Aword%2Fwith%3Fchars@postgres:5432/research"
+    monkeypatch.setenv("RESEARCH_DATABASE_URL", "postgresql://explicit/db")
+    assert _database_url() == "postgresql://explicit/db"
 
 
 def test_workbench_rate_limit_rejects_excess_requests(tmp_path):

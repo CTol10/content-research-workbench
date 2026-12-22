@@ -14,7 +14,9 @@ import threading
 from urllib.parse import urlsplit
 
 import config
+from scrapers.browser_env import select_browser_channel
 from scrapers.public_web import extract_html
+from scrapers.url_safety import validate_public_url
 
 logger = logging.getLogger(__name__)
 LOGIN_PATH = re.compile(r"/(?:login-required|login|signin)(?:/|$)", re.I)
@@ -38,14 +40,19 @@ def _acquire_browser(playwright):
                 return context
         except Exception as error:
             logger.info("采集连接本地 Chrome 失败 (%s)，尝试无头登录态 profile", type(error).__name__)
+    launch_options = {
+        "headless": True,
+        "locale": "zh-CN",
+        "timezone_id": "Asia/Shanghai",
+        "user_agent": config.HEADLESS_UA,
+        "args": ["--disable-blink-features=AutomationControlled"],
+    }
+    channel = select_browser_channel()
+    if channel:
+        launch_options["channel"] = channel
     browser = playwright.chromium.launch_persistent_context(
         str(config.COOKIE_DIR / "_browser_profile"),
-        channel="chrome",
-        headless=True,
-        locale="zh-CN",
-        timezone_id="Asia/Shanghai",
-        user_agent=config.HEADLESS_UA,
-        args=["--disable-blink-features=AutomationControlled"],
+        **launch_options,
     )
     _state["browser"] = browser
     logger.info("采集复用无头登录态 profile")
@@ -63,6 +70,12 @@ def _reset():
 
 def fetch_page(url, *, timeout_ms=25000, settle_ms=2000):
     """Fetch a post page with the logged-in browser. Raises on navigation errors."""
+    from scrapers import match_platform
+
+    platform = match_platform(url)
+    if platform is None:
+        raise ValueError("登录态浏览器只处理内置平台帖子地址")
+    validate_public_url(url)
     with _lock:
         if _state["playwright"] is None:
             from playwright.sync_api import sync_playwright
@@ -70,12 +83,31 @@ def fetch_page(url, *, timeout_ms=25000, settle_ms=2000):
             _state["playwright"] = sync_playwright().start()
         playwright = _state["playwright"]
         page = None
+        blocked = []
         try:
             context = _acquire_browser(playwright)
             page = context.new_page()
+
+            def guard_navigation(route):
+                request = route.request
+                if request.is_navigation_request() and request.frame == page.main_frame:
+                    try:
+                        validate_public_url(request.url)
+                        if match_platform(request.url) != platform:
+                            raise ValueError("跳转到非目标平台")
+                    except (OSError, ValueError):
+                        blocked.append(request.url)
+                        route.abort()
+                        return
+                route.continue_()
+
+            page.route("**/*", guard_navigation)
             page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
             page.wait_for_timeout(settle_ms)
             resolved = page.url
+            validate_public_url(resolved)
+            if match_platform(resolved) != platform:
+                raise ValueError("页面跳转到了非目标平台")
             html = page.content()
             if LOGIN_PATH.search(urlsplit(resolved).path):
                 return {"login_required": True}
@@ -91,7 +123,9 @@ def fetch_page(url, *, timeout_ms=25000, settle_ms=2000):
                 if result["comments"]
                 else "浏览器页面中未识别到评论",
             }
-        except Exception:
+        except Exception as error:
+            if blocked:
+                raise ValueError("登录态浏览器拒绝了不安全的跳转") from error
             _reset()  # 会话可能已失效（如用户关闭 Chrome），下次调用重建
             raise
         finally:

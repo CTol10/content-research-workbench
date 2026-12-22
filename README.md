@@ -69,6 +69,7 @@ python -m pytest tests/ -q --cov
 uvx ruff check .
 uvx ruff format --check .
 uvx mypy
+npm --prefix frontend test
 npm --prefix frontend run lint
 npm --prefix frontend run build
 ```

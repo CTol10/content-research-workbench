@@ -133,6 +133,7 @@ function JobStatus({ job, adopt }: { job: Job; adopt: (job: Job) => void }) {
       {typeof job.result.processed === 'number' && <span className="muted">处理 {job.result.processed} 个来源</span>}
       {job.result.search_error && <p className="notice">{job.result.search_error}</p>}
       {job.login.message && <p className="notice">{job.login.message}</p>}
+      {job.error?.message && <p className="notice" role="alert">{job.error.message}</p>}
       {error && <p className="error" role="alert">{error}</p>}
     </div>
     <div className="action-row">
