@@ -8,6 +8,7 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
+from pgvector import Vector
 
 import config
 from analysis_agent.evidence import Corpus, Evidence, chunks
@@ -16,9 +17,9 @@ from analysis_agent.native_search import BILIBILI, SOHU, WEIBO, NativeResult, we
 from analysis_agent.pipeline import AnalysisAgent
 from analysis_agent.research import ResearchAgent, ResearchResponseError
 from analysis_agent.source_search import search_posts
-from workbench.api import create_app
+from workbench.api import MAX_REQUEST_BYTES, create_app
 from workbench.jobs import Jobs
-from workbench.postgres import PgVectorIndex
+from workbench.postgres import PgVectorIndex, ann_index_name, search_sql
 from workbench.security import RateLimiter, resolve_api_token
 from workbench.source_batches import SourceBatches
 
@@ -268,9 +269,49 @@ def test_pgvector_search_isolated_by_corpus_model_and_dimension():
         assert index.is_current(scope) is None
         assert index.is_current(stale) == 0
         assert index.read(other_model, good.id) == good
+        with index.pool.connection() as connection:
+            versions = {row["version"] for row in connection.execute("SELECT version FROM research_schema_migrations")}
+        assert {"0001_evidence_schema", "0002_dimension_hnsw_indexes"} <= versions
     finally:
         with index.pool.connection() as connection:
             connection.execute("DELETE FROM research_corpora WHERE scope IN (%s, %s)", (prefix, other.scope))
+        index.close()
+
+
+@pytest.mark.skipif(not os.getenv("RESEARCH_TEST_DATABASE_URL"), reason="requires PostgreSQL with pgvector")
+def test_pgvector_search_plan_uses_dimension_hnsw_index():
+    index = PgVectorIndex(os.environ["RESEARCH_TEST_DATABASE_URL"])
+    scope = Corpus(uuid4().hex, "plan", "model-a")
+    good = Evidence(id="3" * 24, title="样本", text="隔音", kind="comment", url="local:example")
+    index.open()
+    try:
+        index.replace(scope, [(good, [1.0, 0.0])])
+        with index.pool.connection() as connection:
+            pg_index = connection.execute(
+                "SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND indexname = %s",
+                (ann_index_name(2),),
+            ).fetchone()
+            assert pg_index is not None
+            with connection.transaction():
+                connection.execute("SET LOCAL enable_seqscan = off")
+                row = connection.execute(
+                    "EXPLAIN (FORMAT JSON) " + search_sql(2),
+                    {
+                        "vector": Vector([1.0, 0.0]),
+                        "scope": scope.scope,
+                        "version": scope.embedding_version,
+                        "revision": scope.revision,
+                        "dimensions": 2,
+                        "kind": None,
+                        "limit": 5,
+                        "max_distance": 0.92,
+                    },
+                ).fetchone()
+            plan = next(iter(row.values()))[0]["Plan"]
+            assert ann_index_name(2) in json.dumps(plan, ensure_ascii=False)
+    finally:
+        with index.pool.connection() as connection:
+            connection.execute("DELETE FROM research_corpora WHERE scope = %s", (scope.scope,))
         index.close()
 
 
@@ -365,6 +406,90 @@ def test_review_api_saves_before_diagnosis_and_retains_state_on_failure(tmp_path
         assert after["revision"] == 1
         assert after["correction"]["label"]["tags"]["价格"] == "负面"
         assert after["diagnosis"] is None
+
+
+def test_sqlite_lock_conflicts_map_to_503_with_retry_after(tmp_path, monkeypatch):
+    import sqlite3
+
+    jobs = Jobs(tmp_path)
+    app = create_app(jobs, allowed_hosts=("testserver",), api_token="secret")
+    auth = {"Authorization": "Bearer secret"}
+
+    def fail(*_args):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(jobs, "agent", fail)
+    with TestClient(app) as client:
+        response = client.get(f"/api/v1/jobs/{uuid4()}/report", headers=auth)
+    assert response.status_code == 503
+    assert response.headers["retry-after"] == "1"
+    assert "繁忙" in response.json()["detail"]
+
+
+def test_request_body_limit_returns_413(tmp_path):
+    app = create_app(Jobs(tmp_path), allowed_hosts=("testserver",), api_token="secret")
+    auth = {"Authorization": "Bearer secret"}
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/v1/project/draft",
+            headers={**auth, "Content-Type": "application/json"},
+            content=b"x" * (MAX_REQUEST_BYTES + 1),
+        )
+    assert response.status_code == 413
+
+
+def test_result_export_keeps_untrusted_strings_as_text(tmp_path):
+    app = create_app(Jobs(tmp_path), allowed_hosts=("testserver",), api_token="secret")
+    auth = {"Authorization": "Bearer secret"}
+    with TestClient(app) as client:
+        project = client.get("/api/project/default", headers=auth).json()
+        post_url = "https://www.douyin.com/video/456"
+        project = {**project, "sources": [{"url": post_url, "title": "=1+1"}]}
+        job_id = uuid4()
+        directory = tmp_path / job_id.hex
+        directory.mkdir()
+        (directory / "project.json").write_text(json.dumps(project), encoding="utf-8")
+
+        def complete(prompt, data):
+            if "sources" in data:
+                return {"direction": "hotel", "target": "合成酒店", "summary": "摘要"}
+            return {"tags": {"价格": "中性"}, "has_comparison": "否"}
+
+        embed = Embeddings()
+        embed.model = ""
+        embed.version = "test-ngram"
+        agent = AnalysisAgent(db_path=directory / "analysis.sqlite", project=project, complete=complete, embed=embed)
+        agent.analyze_post(
+            {
+                "url": post_url,
+                "title": "=1+1",
+                "body": '=HYPERLINK("https://example.com")',
+                "narration": "",
+            },
+            ["=2+2"],
+        )
+        response = client.get(f"/api/v1/jobs/{job_id}/export", headers=auth)
+        assert response.status_code == 200
+        with BytesIO(response.content) as stream:
+            workbook = load_workbook(stream, data_only=False)
+            cells = [cell for sheet in workbook.worksheets for row in sheet.iter_rows() for cell in row]
+            assert all(cell.data_type != "f" for cell in cells)
+            assert any(cell.value == "=1+1" for cell in cells)
+            workbook.close()
+
+
+def test_imported_post_rejects_oversized_comment():
+    from analysis_agent.project import validate_imported_posts
+
+    with pytest.raises(ValueError, match="4000"):
+        validate_imported_posts(
+            [
+                {
+                    "post": {"url": "local:oversized-comment"},
+                    "comments": ["x" * 4001],
+                }
+            ]
+        )
 
 
 def test_database_url_encodes_password_from_compose_environment(monkeypatch):

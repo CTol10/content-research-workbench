@@ -4,8 +4,8 @@ import json
 import pytest
 
 from analysis_agent.evaluation import compare_results, evaluate
+from analysis_agent.legacy.review.review_web import create_app
 from analysis_agent.pipeline import DEFAULT_DIRECTIONS, AnalysisAgent
-from analysis_agent.review_web import create_app
 
 
 class FakeModel:
@@ -2128,7 +2128,7 @@ def test_project_form_edits_existing_directions_and_downloads_valid_project(setu
     search_url = "https://www.toutiao.com/article/456/"
     ignored_url = "https://www.toutiao.com/article/789/"
     monkeypatch.setattr(
-        "analysis_agent.review_project.search_candidates",
+        "analysis_agent.legacy.review.review_project.search_candidates",
         lambda project, **kwargs: [
             {"url": ignored_url, "title": "独立餐厅", "snippet": "餐厅介绍"},
             {"url": search_url, "title": "酒店入住体验", "snippet": "住宿办理", "queries": ["入住办理"]},

@@ -43,7 +43,7 @@ python main.py --run --input path/to/input.xlsx
 - **安全边界**：`workbench/security.py` 提供自动生成访问令牌与滑动窗口限流；同源校验和 Bearer 鉴权位于 `create_app` 中间件。
 - **模型调用**：`analysis_agent/model_http.py::post_json` 统一处理重试、退避、超时与 `ModelMetrics`；其他模块不要直接复制重试逻辑。
 - **状态图**：采集编排在 `analysis_agent/collection_graph.py`，分析/复核/反馈在 `analysis_agent/pipeline.py`，证据问答在 `analysis_agent/research.py`。
-- **存储**：SQLite Store 与迁移在 `analysis_agent/store.py`；PostgreSQL 证据表/迁移在 `workbench/evidence.sql`，向量查询与 HNSW 索引在 `workbench/postgres.py`。
+- **存储**：SQLite Store 与迁移在 `analysis_agent/store.py`；PostgreSQL 证据表/迁移在 `workbench/migrations/`，向量查询与 HNSW 索引在 `workbench/postgres.py`。
 - **薄适配器**：`main.py` 与 `skills/social-media-scraper/src/main.py` 复用 `cli/`/`scrapers/` 规范实现，不维护重复抓取逻辑。
 
 ## Conventions

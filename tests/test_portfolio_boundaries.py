@@ -104,6 +104,57 @@ def test_wechat_package_import_does_not_load_pyautogui():
     assert result.returncode == 0, result.stderr
 
 
+def test_core_models_do_not_import_legacy_hotel_classifier():
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import sys; import analysis_agent.models; "
+                "assert 'analysis_agent.legacy.hotel_classifier' not in sys.modules"
+            ),
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_chat_model_supports_openai_compatible_provider(monkeypatch):
+    from analysis_agent import models
+
+    monkeypatch.setenv("RESEARCH_CHAT_BASE_URL", "https://llm.example/v1")
+    monkeypatch.setenv("RESEARCH_CHAT_MODEL", "demo-model")
+    monkeypatch.setenv("RESEARCH_CHAT_API_KEY", "secret")
+    captured = {}
+
+    def fake_post(url, headers, payload, **kwargs):
+        captured.update(url=url, headers=headers, payload=payload, kwargs=kwargs)
+        return {"choices": [{"message": {"content": '```json\n{"ok": true}\n```'}}]}
+
+    monkeypatch.setattr(models, "post_json", fake_post)
+    assert models.chat("system", {"x": 1}) == {"ok": True}
+    assert captured["url"] == "https://llm.example/v1/chat/completions"
+    assert captured["headers"]["Authorization"] == "Bearer secret"
+    assert captured["payload"]["model"] == "demo-model"
+    assert "thinking" not in captured["payload"]
+
+
+def test_store_enables_wal_and_busy_timeout(tmp_path):
+    from analysis_agent.store import Store
+
+    store = Store(tmp_path / "analysis.sqlite")
+    with store.connection() as db:
+        assert db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+        assert db.execute("PRAGMA busy_timeout").fetchone()[0] >= 15000
+
+
+def test_video_summary_uses_generic_default_subject():
+    processor = object.__new__(VideoProcessor)
+    assert processor._parse_summary("")["拍摄对象"] == "未识别"
+
+
 def test_wait_for_login_timeout_does_not_block_on_stdin(monkeypatch):
     from scrapers.base import BaseScraper
 

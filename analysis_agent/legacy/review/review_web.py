@@ -1,8 +1,6 @@
-"""Flask review web application factory.
+"""Legacy Flask review UI factory retained for explicit CLI review flows.
 
-Route handlers live in focused modules (``review_collection``, ``review_pages``,
-``review_evaluation`` and ``review_project``); shared state is held by
-:class:`analysis_agent.review_context.ReviewContext`.
+The primary workbench UI lives in ``frontend/`` and talks to ``workbench.api``.
 """
 
 import secrets
@@ -10,12 +8,12 @@ import subprocess
 
 from flask import Flask
 
+from analysis_agent.legacy.review.review_collection import register_collection_routes
+from analysis_agent.legacy.review.review_context import ReviewContext
+from analysis_agent.legacy.review.review_evaluation import register_evaluation_routes
+from analysis_agent.legacy.review.review_pages import register_page_routes
+from analysis_agent.legacy.review.review_project import register_project_routes
 from analysis_agent.project import supported_url
-from analysis_agent.review_collection import register_collection_routes
-from analysis_agent.review_context import ReviewContext
-from analysis_agent.review_evaluation import register_evaluation_routes
-from analysis_agent.review_pages import register_page_routes
-from analysis_agent.review_project import register_project_routes
 
 __all__ = ["create_app"]
 

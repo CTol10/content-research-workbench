@@ -41,7 +41,7 @@ workbench/ (FastAPI)
 - [采集状态图](analysis_agent/collection_graph.py) 与 [分析和反馈状态图](analysis_agent/pipeline.py)
 - [证据切分与嵌入](analysis_agent/evidence.py) 与 [工具调用问答](analysis_agent/research.py)
 - [模型 HTTP 与指标](analysis_agent/model_http.py)、[SQLite Store](analysis_agent/store.py)
-- [证据表结构](workbench/evidence.sql)、[pgvector 查询](workbench/postgres.py) 与 [安全中间件](workbench/security.py)
+- [证据迁移 SQL](workbench/migrations/0001_evidence_schema.sql)、[pgvector 查询](workbench/postgres.py) 与 [安全中间件](workbench/security.py)
 - [FastAPI 路由](workbench/api.py) 与 [React 入口](frontend/src/App.tsx)
 - [证据链路测试](tests/test_research_workbench.py) 与 [分析 Agent 测试](tests/test_analysis_agent.py)
 
@@ -58,7 +58,7 @@ cp config.ini.example config.ini     # 首次配置，填入模型 API Key
 python -m workbench
 ```
 
-访问 `http://127.0.0.1:8765`。未配置 `RESEARCH_WORKBENCH_TOKEN` 时，启动日志会打印一次性随机访问令牌，通过 `/?token=...` 打开即可自动保存到浏览器本地。
+访问 `http://127.0.0.1:8765`。未配置 `RESEARCH_WORKBENCH_TOKEN` 时，启动日志会打印一次性随机访问令牌，通过 `/#token=...` 打开即可自动保存到浏览器本地（旧的 `/?token=...` 仍兼容）。
 
 完整说明见 [舆情工作台文档](docs/research-workbench.md) 与 [部署、监控与回滚](docs/deployment.md)。
 

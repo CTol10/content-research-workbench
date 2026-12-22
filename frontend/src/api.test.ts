@@ -62,4 +62,22 @@ describe('download', () => {
       message: '需要有效的访问令牌',
     })
   })
+
+  it('reads the initial token from the URL fragment and clears it from the route', async () => {
+    const replaceState = vi.fn()
+    vi.stubGlobal('window', {
+      location: { href: 'http://127.0.0.1:8765/#token=fragment-token' },
+      history: { replaceState },
+    })
+    const fetchMock = vi.fn(async () => new Response('xlsx', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await download('/source-search/batch-1/export', 'fallback.xlsx')
+
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/source-search/batch-1/export', {
+      headers: { Authorization: 'Bearer fragment-token' },
+    })
+    const nextUrl = replaceState.mock.calls[0][2] as URL
+    expect(nextUrl.hash).toBe('#task')
+  })
 })

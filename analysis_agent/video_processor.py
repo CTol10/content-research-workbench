@@ -191,19 +191,19 @@ class VideoProcessor:
 
 要求：
 1. 用一句话概括视频的核心内容
-2. 识别视频拍摄的对象（如：客房、大堂、餐厅、泳池、酒店外观等）
+2. 识别视频展示的主体（如：产品、空间、人物访谈、活动场景等）
 3. 提取关键信息点
 
 请严格返回以下格式，不要添加其他内容：
-拍摄对象：[对象]
+拍摄对象：[主体]
 内容摘要：[一句话总结]
 关键信息：[要点1, 要点2, ...]
 
 示例：
 输出：
-拍摄对象：客房
-内容摘要：展示青禾酒店客房的面积、装修风格和床品体验
-关键信息：房间约40平，中式禅意装修，床品舒适"""
+拍摄对象：产品展示
+内容摘要：展示产品外观、使用方式与核心卖点
+关键信息：外观简洁，操作步骤清晰，适合日常使用"""
 
     def _analyze_with_mimo(self, video_path: str) -> dict | None:
         """Analyze video using MiMo-v2.5 video understanding. Returns parsed dict or None."""
@@ -656,7 +656,7 @@ class VideoProcessor:
     def _parse_summary(self, content: str) -> dict:
         """Parse LLM response into structured dict."""
         result = {
-            "拍摄对象": "酒店",
+            "拍摄对象": "未识别",
             "内容摘要": "",
             "关键信息": "",
         }

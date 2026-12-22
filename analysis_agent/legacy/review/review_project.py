@@ -8,6 +8,7 @@ from uuid import uuid4
 from flask import Response, abort, redirect, render_template, request, session, url_for
 from werkzeug.exceptions import HTTPException
 
+from analysis_agent.legacy.review.review_context import ReviewContext
 from analysis_agent.project import (
     SEARCH_PLATFORMS,
     assess_candidates,
@@ -20,7 +21,6 @@ from analysis_agent.project import (
     validate_imported_posts,
     validate_project,
 )
-from analysis_agent.review_context import ReviewContext
 from analysis_agent.settings import DEFAULT_EVALUATION_WEIGHTS, EVALUATION_LABELS, encode, validate_directions
 from scrapers import match_platform
 

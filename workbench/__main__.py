@@ -47,7 +47,7 @@ def main():
     if generated:
         browser_host = "127.0.0.1" if args.host in {"0.0.0.0", "::"} else args.host
         print(
-            f"未配置 RESEARCH_WORKBENCH_TOKEN，已生成本次访问令牌：\n  http://{browser_host}:{args.port}/?token={token}"
+            f"未配置 RESEARCH_WORKBENCH_TOKEN，已生成本次访问令牌：\n  http://{browser_host}:{args.port}/#token={token}"
         )
     app = create_app(
         Jobs(args.data),

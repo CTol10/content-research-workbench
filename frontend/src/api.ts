@@ -63,11 +63,14 @@ export type ResearchResult = {
 function authToken(): string {
   const url = new URL(window.location.href)
   const fromQuery = url.searchParams.get('token')
-  if (fromQuery) {
-    localStorage.setItem('workbench_token', fromQuery)
-    url.searchParams.delete('token')
+  const fromHash = url.hash.startsWith('#token=') ? decodeURIComponent(url.hash.slice('#token='.length)) : ''
+  const candidate = fromQuery || fromHash
+  if (candidate) {
+    localStorage.setItem('workbench_token', candidate)
+    if (fromQuery) url.searchParams.delete('token')
+    if (fromHash) url.hash = 'task'
     window.history.replaceState(null, '', url)
-    return fromQuery
+    return candidate
   }
   return localStorage.getItem('workbench_token') || ''
 }

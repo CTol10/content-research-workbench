@@ -40,9 +40,10 @@ addopts = "-ra"
 [tool.coverage.run]
 source = ["analysis_agent", "cli", "workbench"]
 branch = true
-# 这两个模块原先位于仓库根目录，未纳入覆盖率统计；迁入 analysis_agent 后保持原基线。
+# Legacy hotel classifier is isolated from the core pipeline; the optional
+# media helper stays excluded from the core coverage baseline.
 omit = [
-    "analysis_agent/classifier.py",
+    "analysis_agent/legacy/hotel_classifier.py",
     "analysis_agent/video_processor.py",
 ]
 

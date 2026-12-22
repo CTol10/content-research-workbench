@@ -21,6 +21,11 @@ RESEARCH_TOOL_BASE_URL=
 RESEARCH_TOOL_MODEL=
 RESEARCH_TOOL_API_KEY=
 
+# 可选。配置兼容 Chat Completions 的分析模型，默认沿用 MiMo。
+RESEARCH_CHAT_BASE_URL=
+RESEARCH_CHAT_MODEL=
+RESEARCH_CHAT_API_KEY=
+
 # 可选。工作台 /api 接口的固定访问令牌；留空时每次启动自动生成随机令牌并在启动日志中打印。
 RESEARCH_WORKBENCH_TOKEN=
 

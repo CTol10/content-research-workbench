@@ -87,6 +87,15 @@ class Store:
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE")
             _apply_migrations(db)
+        self._enable_wal()
+
+    def _enable_wal(self) -> None:
+        db = sqlite3.connect(self.path, timeout=15)
+        try:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.execute("PRAGMA synchronous=NORMAL")
+        finally:
+            db.close()
 
     def _backup_if_upgrading(self) -> Path | None:
         """Back up an existing database before applying pending migrations.
@@ -122,8 +131,9 @@ class Store:
         db = sqlite3.connect(self.path, timeout=15)
         db.row_factory = sqlite3.Row
         try:
+            db.execute("PRAGMA busy_timeout=15000")
+            db.execute("PRAGMA foreign_keys=ON")
             with db:
-                db.execute("PRAGMA foreign_keys=ON")
                 yield db
         finally:
             db.close()

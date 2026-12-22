@@ -1,5 +1,6 @@
 import logging
 import secrets
+import sqlite3
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from datetime import date
@@ -41,6 +42,7 @@ DEFAULT_PROJECT = {
     "scope": "所选来源的帖子与评论",
 }
 STATIC_ROOT = Path(__file__).resolve().parents[1] / "frontend" / "dist"
+MAX_REQUEST_BYTES = 8 * 1024 * 1024
 
 
 class Payload(BaseModel):
@@ -165,6 +167,11 @@ def result_workbook_bytes(agent, project) -> bytes:
             ]
         )
 
+    for sheet in wb:
+        for row in sheet.iter_rows():
+            for cell in row:
+                if isinstance(cell.value, str):
+                    cell.data_type = "s"
     buffer = BytesIO()
     wb.save(buffer)
     return buffer.getvalue()
@@ -234,6 +241,12 @@ def create_app(
             request.headers.get("authorization", ""), f"Bearer {api_token}"
         ):
             return JSONResponse({"detail": "需要有效的访问令牌"}, status_code=401)
+        try:
+            content_length = int(request.headers.get("content-length", "0") or 0)
+        except ValueError:
+            content_length = 0
+        if content_length > MAX_REQUEST_BYTES:
+            return JSONResponse({"detail": "请求体不能超过 8 MB"}, status_code=413)
         if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
             origin = request.headers.get("origin")
             if origin and origin != str(request.base_url).rstrip("/"):
@@ -277,6 +290,18 @@ def create_app(
             "PostgreSQL 证据操作失败 (%s, SQLSTATE %s)", type(error).__name__, getattr(error, "sqlstate", None)
         )
         return JSONResponse({"detail": "PostgreSQL 证据库暂不可用，请检查数据库连接"}, status_code=503)
+
+    @app.exception_handler(sqlite3.Error)
+    async def sqlite_failure(_request, error):
+        if isinstance(error, sqlite3.OperationalError) and any(
+            marker in str(error).lower() for marker in ("locked", "busy")
+        ):
+            logger.warning("SQLite 写锁繁忙 (%s)", type(error).__name__)
+            return JSONResponse(
+                {"detail": "本地数据存储暂时繁忙，请稍后重试"}, status_code=503, headers={"Retry-After": "1"}
+            )
+        logger.error("SQLite 操作失败 (%s)", type(error).__name__)
+        return JSONResponse({"detail": "本地数据存储暂不可用"}, status_code=503)
 
     @api.get("/health")
     def health():
