@@ -63,11 +63,13 @@
 
 - **解决什么问题**：把散落在多个平台、需要登录或视频口播的帖子与评论统一收进任务，并能中断后恢复。
 - **核心实现**：
-  - `scrapers/` + `cli/` 提供 Playwright 浏览器自动化，覆盖抖音、小红书、微博、今日头条、B站；微信公众号/视频号通过 Windows PC 桌面与 OCR 采集；通用网页通过公开网页或登录态浏览器采集。
+  - **专用平台适配器**：`scrapers/` + `cli/` 使用 Playwright 浏览器自动化，覆盖抖音、小红书、微博、今日头条、B站；微信公众号/视频号通过 Windows PC 桌面与 OCR 采集。
+  - **Scrapling 通用与自适应采集**：`scrapers/browser_mcp.py` 通过 Scrapling MCP 启动受控浏览器（本地 HTTPS CONNECT 代理校验公开域名与全局 IP），用于通用 HTTPS 页面、登录态兜底与百度 `site:` 检索；`scrapers/public_web.py` 与 `scrapers/logged_browser.py` 使用 `scrapling.parser.Selector` 提取通用 HTML 正文/评论；今日头条适配器通过 `scrapers/adaptive_dom.py` 记录并重定位 Scrapling 自适应 DOM 锚点，在页面结构变化时恢复评论入口与评论面板。
+  - **模型协同**：大模型用于来源候选初筛（`analysis_agent/project.py::assess_candidates`）、内容分析与证据问答；对于没有专用适配器的平台，当前可组合“Scrapling MCP/通用网页获取 → 通用 HTML 提取 → 模型结构化分析”完成采集链路。由大模型直接生成或修复 Scrapling 抓取选择器的自动化尚未实现，已列入 Roadmap。
   - `analysis_agent/collection_graph.py` 使用 LangGraph 编排来源发现、页面采集与登录中断；`analysis_agent/collection.py` 以独立子进程执行任务，持久化错误信息，并支持断点续跑。
   - `analysis_agent/source_search.py` + `native_search.py` + `index_fallback.py` 提供底表检索：平台站内检索优先，陌生站点通过百度 `site:` 通道兜底，结果可导出 Excel 或选入任务。
   - `workbench/jobs.py` 管理任务子进程、SQLite 文件锁、状态聚合与重试；`workbench/source_batches.py` 管理底表检索批次。
-- **当前状态**：已实现。平台页面结构、登录态与反爬策略会随外部环境变化，仓库不包含真实平台采集结果；微信桌面采集依赖 Windows 本地环境，无法在 Linux 容器内运行。
+- **当前状态**：专用平台适配器、Scrapling MCP/自适应 DOM 与通用网页链路均已接入（依赖 `scrapling[ai]==0.5.1`）。平台页面结构、登录态与反爬策略会随外部环境变化；通用 HTML 提取仅获取当前可见正文/评论，完整性未确认；仓库不包含真实平台采集结果；微信桌面采集依赖 Windows 本地环境，无法在 Linux 容器内运行。
 
 ### 2.2 AI 内容分析与结构化处理
 
@@ -147,10 +149,12 @@ flowchart LR
     subgraph Worker["采集与分析子进程：analysis_agent.collection"]
         COL["collection.py<br/>run_job · checkpoint · worker-error.json"]
         CG["collection_graph.py（LangGraph）<br/>search_posts → scrape_page → human_login"]
-        SCRAPE["cli/ + scrapers/<br/>Playwright 平台适配器 / 微信 PC+OCR / 公开网页"]
+        SCRAPE["cli/ + scrapers/<br/>Playwright 平台适配器<br/>微信 PC+OCR / 公开网页"]
+        SCRAPLING["Scrapling 采集层<br/>browser_mcp.py（MCP 浏览器）<br/>adaptive_dom.py（自适应 DOM）<br/>Selector（HTML 提取）"]
         AG["pipeline.py（LangGraph）<br/>route_direction → classify / defer_review<br/>feedback: diagnose → update_memory"]
         EVAL["evaluation.py · refinement.py · replay.py<br/>离线评测 / 候选规则 / 重分析"]
         COL --> CG --> SCRAPE
+        SCRAPE --> SCRAPLING
         SCRAPE --> AG
         EVAL --> AG
     end
@@ -195,6 +199,7 @@ flowchart LR
     JOBS -->|Popen + 文件信号| COL
     SB --> NATIVE
     SB --> FALLBACK
+    FALLBACK --> SCRAPLING
     SCRAPE --> PLATFORMS
     HTTP --> CHAT
     AG --> MODELS
@@ -203,6 +208,7 @@ flowchart LR
 架构要点：
 
 - **模块化单体 + 子进程隔离**：FastAPI 负责 API 边界与状态聚合，浏览器/采集任务通过独立 worker 子进程执行，避免阻塞 Web 进程；未引入消息队列或微服务。
+- **专用适配器 + Scrapling 通用采集层**：有专用适配器的平台走 Playwright/桌面 OCR；未做专用适配的页面可通过 Scrapling MCP 浏览器获取、通用 HTML 提取，并结合模型做候选初筛与结构化分析。Scrapling `AdaptiveDOM` 还为今日头条提供 DOM 锚点记忆与结构漂移恢复能力。
 - **四张 LangGraph 状态图**：采集（`search_posts → scrape_page → human_login`）、分析（`route_direction → classify / defer_review`）、反馈（`diagnose → update_memory`）与证据问答（`call_model ↔ execute_tools`），共 10 个业务节点。
 - **双存储分工**：SQLite 负责任务分析、人工复核、纠偏样例与整帖方向；PostgreSQL + pgvector 负责证据向量与检索状态。
 - **统一模型调用层**：新链路通过 `analysis_agent/model_http.py::post_json` 复用超时、有限重试、指数退避与 `ModelMetrics` 观测；`/api/v1/health` 暴露调用次数、重试次数、Token、耗时与（配置单价后的）估算成本。
@@ -343,7 +349,7 @@ SQLite 使用版本化顺序迁移、升级前备份、WAL 与乐观锁；Postgr
 | Backend | Python 3.12、FastAPI、Uvicorn、Pydantic v2 | `/api/v1` 业务接口、参数校验、鉴权、限流、统一异常映射 |
 | AI | LangGraph、OpenAI 兼容 Chat Completions、Embeddings API、本地 n-gram 向量 | 采集/分析/反馈/问答状态图、结构化分类、偏差归因、离线评测、工具调用问答 |
 | Database | SQLite 3、PostgreSQL 16 + pgvector、Psycopg 3、连接池 | SQLite 保存分析/复核/记忆；PostgreSQL 保存证据向量并支持余弦检索与 HNSW 索引 |
-| Infrastructure | Playwright、Docker 多阶段构建、Docker Compose、Windows 批处理脚本 | 多平台浏览器采集、微信 PC/OCR 采集、容器化运行、PostgreSQL 编排、本地启动 |
+| Infrastructure | Playwright、Scrapling 0.5.1、Docker 多阶段构建、Docker Compose、Windows 批处理脚本 | 多平台浏览器采集、Scrapling MCP/自适应 DOM 与通用 HTML 提取、微信 PC/OCR 采集、容器化运行、PostgreSQL 编排、本地启动 |
 | Quality | pytest、pytest-cov、ruff、mypy、pip-audit、npm audit、GitHub Actions、Dependabot | 后端单元/接口测试、覆盖率门禁、静态检查、依赖审计、CI 与依赖更新 |
 
 选型说明：
@@ -360,7 +366,7 @@ SQLite 使用版本化顺序迁移、升级前备份、WAL 与乐观锁；Postgr
 
 ### 测试与质量资产（静态核查）
 
-- **Python 测试**：`tests/` 下 7 个测试文件（约 99 个测试函数，含参数化函数未展开计数），覆盖分析状态图、人工复核、纠偏记忆、评测/候选规则、采集图与登录恢复、worker 错误处理、知识库问答与引用约束、API 鉴权/限流/异常、SQLite 迁移、模型 HTTP 重试、平台适配边界与 SSRF 防护。
+- **Python 测试**：`tests/` 下 7 个测试文件（约 99 个测试函数，含参数化函数未展开计数），覆盖分析状态图、人工复核、纠偏记忆、评测/候选规则、采集图与登录恢复、今日头条 Scrapling 自适应 DOM 恢复、worker 错误处理、知识库问答与引用约束、API 鉴权/限流/异常、SQLite 迁移、模型 HTTP 重试、平台适配边界与 SSRF 防护。
 - **PostgreSQL 集成测试**：`tests/test_research_workbench.py` 中隔离与 HNSW 执行计划测试通过 `RESEARCH_TEST_DATABASE_URL` 显式开启；未设置时跳过。
 - **前端测试**：`frontend/src/api.test.ts` 使用 Vitest，覆盖带鉴权下载、错误透传与 token 片段读取。
 - **静态检查**：`ruff check`、`ruff format --check`、`mypy`（核心包）、ESLint、`tsc --noEmit`、Vite build。
@@ -439,6 +445,7 @@ cp config.ini.example config.ini
 | `RESEARCH_WORKBENCH_TOKEN` | 固定 API 访问令牌；留空时每次启动生成随机令牌 |
 | `RESEARCH_WORKBENCH_RATE_LIMIT` | 每客户端每分钟 API 请求上限，默认 120 |
 | `RESEARCH_DATABASE_URL` 或 `RESEARCH_POSTGRES_*` | PostgreSQL + pgvector 证据库连接配置 |
+| `SCRAPLING_BROWSER_PATH` | 可选：指定 Scrapling MCP 使用的本机 Chrome/Chromium 路径 |
 
 ### 3. 准备 PostgreSQL 证据库（可选，用于证据问答）
 
@@ -527,6 +534,7 @@ python -m analysis_agent evaluate analysis_agent/evaluation.example.json --compa
 - 持久化任务队列、任务取消、并发控制与多实例部署；
 - PostgreSQL 迁移回滚、查询性能基准、索引命中监控与历史语料清理；
 - 真实平台采集稳定性与环境依赖验证；
+- 大模型 + Scrapling 自适应抓取闭环：由模型针对未做专用适配的页面生成/修复提取选择器，并补充结构漂移、失败回退与提示注入测试；
 - 刷新 `docs/analysis-agent.md`、`docs/research-workbench.md` 与 `config.ini.example` 中已过时的搜索提供方描述（当前实现已不再依赖 DeepSeek 公开索引，CLI `--discover` 帮助文案仍写作 Brave Search）。
 
 ### 已知技术限制
@@ -536,6 +544,7 @@ python -m analysis_agent evaluate analysis_agent/evaluation.example.json --compa
 - 默认依赖外部 Chat 模型；Embedding 可配置外部服务，未配置时回退本地 n-gram 向量；没有熔断、缓存、降级模型或按任务成本预算；`video_processor.py` 仍有外层重试循环，模型指标为进程内统计，重启清零；
 - SQLite 报告/快照读取与记忆检索在数据量增大后存在性能边界；PostgreSQL 集成测试依赖显式环境变量或 CI 服务；
 - 引用合法性不等于语义支持；Prompt Injection 仅软约束；
+- Scrapling 通用网页链路目前基于 MCP 浏览器 + 启发式 HTML 提取，尚未实现由大模型自动生成/修复抓取选择器的完整闭环；
 - React 工作台仅覆盖部分高级复核/评测能力，部分能力仍需使用遗留 Flask 界面或 CLI；
 - 尚无公开 Demo、真实运行截图与真实生产部署证据。
 
