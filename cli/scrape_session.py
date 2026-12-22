@@ -132,7 +132,7 @@ def init_video_processor(process_video: bool) -> tuple[Any, bool]:
     """Create the video processor when possible; return (processor, enabled)."""
     if not process_video:
         return None, False
-    from video_processor import VideoProcessor
+    from analysis_agent.video_processor import VideoProcessor
 
     if not config.MIMO_API_KEY:
         print("\n" + "=" * 60)

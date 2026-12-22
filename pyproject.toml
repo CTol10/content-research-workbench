@@ -30,8 +30,6 @@ files = [
     "workbench",
     "config.py",
     "main.py",
-    "classifier.py",
-    "video_processor.py",
     "skills/social-media-scraper/src/main.py",
 ]
 
@@ -42,6 +40,12 @@ addopts = "-ra"
 [tool.coverage.run]
 source = ["analysis_agent", "cli", "workbench"]
 branch = true
+# Legacy hotel classifier is isolated from the core pipeline; the optional
+# media helper stays excluded from the core coverage baseline.
+omit = [
+    "analysis_agent/legacy/hotel_classifier.py",
+    "analysis_agent/video_processor.py",
+]
 
 [tool.coverage.report]
 fail_under = 60

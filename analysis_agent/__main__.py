@@ -64,7 +64,7 @@ def main():
         args.db = args.db or path.parent / f"{path.stem}.data" / "analysis.sqlite"
     agent = AnalysisAgent(args.directions, args.db, project=project)
     if args.command == "review":
-        from analysis_agent.review_web import create_app
+        from analysis_agent.legacy.review.review_web import create_app
 
         create_app(agent, active_project=project).run(host="127.0.0.1", port=args.port)
     elif args.command == "report":

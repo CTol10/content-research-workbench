@@ -144,11 +144,12 @@ class Jobs:
         result = read_json(directory / "result.json")
         login = read_json(directory / "login-request.json")
         login_window = (directory / "login-window.json").is_file()
+        worker_error = read_json(directory / "worker-error.json")
         if (process is not None and process.poll() is None) or self.locked(directory / "worker.sqlite"):
             state = "running"
         elif login:
             state = "login"
-        elif read_json(directory / "worker-error.json") or not result or result.get("search_error"):
+        elif worker_error or not result or result.get("search_error"):
             state = "failed"
         else:
             state = "partial" if result.get("remaining") else "completed"
@@ -163,6 +164,7 @@ class Jobs:
             "login_window": login_window,
             "has_results": (directory / "analysis.sqlite").is_file(),
             "created": read_json(directory / "created.json").get("created", directory.stat().st_ctime),
+            "error": worker_error,
         }
 
     def list(self) -> list[dict]:

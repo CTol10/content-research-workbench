@@ -1,6 +1,7 @@
 import argparse
 import os
 from pathlib import Path
+from urllib.parse import quote
 
 import uvicorn
 
@@ -10,6 +11,20 @@ from workbench.jobs import Jobs
 from workbench.model_client import ToolModelClient
 from workbench.postgres import PgVectorIndex
 from workbench.security import DEFAULT_RATE_LIMIT, RateLimiter, resolve_api_token
+
+
+def _database_url() -> str:
+    configured = config._load_api_key("RESEARCH_DATABASE_URL").strip()
+    if configured:
+        return configured
+    password = config._load_api_key("RESEARCH_POSTGRES_PASSWORD")
+    if not password:
+        return ""
+    user = config._load_api_key("RESEARCH_POSTGRES_USER") or "research"
+    host = config._load_api_key("RESEARCH_POSTGRES_HOST") or "postgres"
+    port = config._load_api_key("RESEARCH_POSTGRES_PORT") or "5432"
+    database = config._load_api_key("RESEARCH_POSTGRES_DB") or "research"
+    return f"postgresql://{quote(user, safe='')}:{quote(password, safe='')}@{host}:{port}/{quote(database, safe='')}"
 
 
 def _rate_limiter_from_env() -> RateLimiter:
@@ -27,12 +42,12 @@ def main():
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--data", type=Path, default=config.OUTPUT_DIR / "research-workbench")
     args = parser.parse_args()
-    dsn = config._load_api_key("RESEARCH_DATABASE_URL")
+    dsn = _database_url()
     token, generated = resolve_api_token(config._load_api_key("RESEARCH_WORKBENCH_TOKEN") or None)
     if generated:
         browser_host = "127.0.0.1" if args.host in {"0.0.0.0", "::"} else args.host
         print(
-            f"未配置 RESEARCH_WORKBENCH_TOKEN，已生成本次访问令牌：\n  http://{browser_host}:{args.port}/?token={token}"
+            f"未配置 RESEARCH_WORKBENCH_TOKEN，已生成本次访问令牌：\n  http://{browser_host}:{args.port}/#token={token}"
         )
     app = create_app(
         Jobs(args.data),

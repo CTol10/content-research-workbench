@@ -18,9 +18,6 @@ import logging
 import time
 from datetime import UTC, datetime
 
-import pyautogui
-
-import config
 from scrapers.wechat.calibration import (
     STEPS_V411,
     CalibrationOverlay,
@@ -28,11 +25,13 @@ from scrapers.wechat.calibration import (
     validate_point,
     validate_region,
 )
+from scrapers.wechat.config_paths import CONFIG_411_FILENAME, override_path, resolve_path
+from scrapers.wechat.lazy_pyautogui import pyautogui
 from scrapers.wechat.v411.window_manager import WechatWindowManager, WindowRect
 
 logger = logging.getLogger(__name__)
 
-_CALIBRATION_CONFIG = config.BASE_DIR / "config.wechat_pc.json"
+_CALIBRATION_CONFIG = override_path(CONFIG_411_FILENAME)
 _CALIBRATED_PROFILE = "wechat_pc_calibrated"
 
 # Virtual key codes
@@ -399,17 +398,17 @@ class WechatCalibrator:
         return True
 
     def _save(self) -> None:
-        """Write calibrated profile to config.wechat_pc.json.
+        """Write calibrated profile to the user override (seeded from existing config).
 
-        Merges with any existing calibrated profile so that running
-        calibration for a single new step does not wipe out previously
-        recorded coordinates.
+        Reads the override if present, otherwise the bundled default, so running
+        calibration for a single new step keeps previously recorded coordinates
+        and default profiles.
         """
-        # Load existing config or create new
         existing = {}
-        if _CALIBRATION_CONFIG.exists():
+        existing_path = resolve_path(CONFIG_411_FILENAME)
+        if existing_path is not None:
             try:
-                existing = json.loads(_CALIBRATION_CONFIG.read_text(encoding="utf-8"))
+                existing = json.loads(existing_path.read_text(encoding="utf-8"))
             except Exception:
                 existing = {}
 

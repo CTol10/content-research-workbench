@@ -43,7 +43,7 @@ python main.py --run --input path/to/input.xlsx
 
 | 路径 | 职责 |
 | --- | --- |
-| `analysis_agent/` | 采集/分析/反馈状态图、证据切分、工具问答、评测、SQLite Store、Flask 复核页 |
+| `analysis_agent/` | 采集/分析/反馈状态图、证据切分、工具问答、评测、SQLite Store；遗留 Flask 复核页位于 `analysis_agent/legacy/review/` |
 | `workbench/` | FastAPI 边界、安全中间件、任务/来源批次、PostgreSQL + pgvector 索引、模型客户端 |
 | `frontend/` | React 工作台页面与 API 客户端 |
 | `cli/` | 采集入口拆分模块：环境检查、登录、会话、断点、Excel 输出 |
@@ -56,7 +56,7 @@ python main.py --run --input path/to/input.xlsx
 - 示例输入与测试数据均为合成样本；真实配置写入被忽略的 `config.ini` 或环境变量，禁止提交 API Key、Cookie、运行数据。
 - API Key 读取顺序：环境变量优先，其次 `config.ini`；见 `config.py::_load_api_key`。
 - 模型请求统一通过 `analysis_agent/model_http.py::post_json`，以复用重试、退避与 `ModelMetrics` 观测。
-- SQLite 迁移由 `analysis_agent/store.py` 顺序执行，升级前自动生成备份；PostgreSQL 证据表由 `workbench/evidence.sql` 管理。
+- SQLite 迁移由 `analysis_agent/store.py` 顺序执行，升级前自动生成备份；PostgreSQL 证据表由 `workbench/migrations/` 版本化 SQL 管理。
 - 工作台接口统一使用 `/api/v1`；`/api` 仅作为旧客户端兼容别名。
 - `main.py` 与 `skills/social-media-scraper/src/main.py` 都是薄适配器，规范实现位于 `cli/`、`scrapers/`、`analysis_agent/`。
 

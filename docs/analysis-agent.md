@@ -10,7 +10,7 @@ React 工作台的启动方式和证据问答链路见 [舆情工作台](researc
 
 任务编辑器支持「导入帖子与评论 JSON」。文件为数组，每项包含 `post`（`url`、可选 `title`、`body`、`narration`）和 `comments`（文本或含 `text` 字段的对象）。导入会以文件中的帖子建立独立任务，使用当前评价配置进行分析。网页报告、复核和评测草稿导出均可使用。
 
-Windows 打包版可在终端运行 `& '.\评论抓取工具.exe' --analysis-agent review` 打开同一套任务和评测界面。其他分析命令也可放在 `--analysis-agent` 后执行。
+Windows 打包版可在终端运行 `& '.\评论抓取工具.exe' --analysis-agent review` 打开遗留 Flask 复核界面；新工作台以 React + FastAPI 为主。其他分析命令也可放在 `--analysis-agent` 后执行。
 
 命令行可用 `python -m analysis_agent --project project.json validate-dataset development.json --holdout holdout.json` 预检标注、留出集评分所需字段及同帖重叠。省略 `--holdout` 时只检查一份评测集。成功时输出样本数量 JSON，校验失败时退出码为 2。
 
@@ -53,7 +53,7 @@ python -m analysis_agent --directions directions.json review
 
 可用 `--agent-db` 为不同分析项目指定独立数据库。复核或评测时通过 `python -m analysis_agent --db 路径 ...` 打开同一个文件。
 
-默认向量是本地字符 n-gram，适合文字相近的评论。配置 `AGENT_EMBEDDING_BASE_URL` 和 `AGENT_EMBEDDING_MODEL` 可使用兼容 `/embeddings` 的语义向量服务，需要鉴权时填写 `AGENT_EMBEDDING_API_KEY`。切换模型后，后续检索使用同一向量版本，旧版本样例保留在数据库中。复核服务仅绑定本机。
+默认向量是本地字符 n-gram，适合文字相近的评论。分析模型默认沿用 MiMo，也可通过 `RESEARCH_CHAT_BASE_URL`、`RESEARCH_CHAT_MODEL` 和 `RESEARCH_CHAT_API_KEY` 配置兼容 Chat Completions 的服务。配置 `AGENT_EMBEDDING_BASE_URL` 和 `AGENT_EMBEDDING_MODEL` 可使用兼容 `/embeddings` 的语义向量服务，需要鉴权时填写 `AGENT_EMBEDDING_API_KEY`。切换模型后，后续检索使用同一向量版本，旧版本样例保留在数据库中。复核服务仅绑定本机。
 
 「舆情结果」可查看每个方向下符合当前评价标准和向量版本的已启用分类样例数量。应用新版规则后可在这里核对哪些方向仍有分类样例可检索。单条评论仍按相似度选用样例。
 

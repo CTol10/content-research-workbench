@@ -17,9 +17,13 @@ import logging
 import shutil
 import subprocess
 import sys
-from pathlib import Path
 
-import config
+from scrapers.wechat.config_paths import (
+    CONFIG_411_FILENAME,
+    CONFIG_417_FILENAME,
+    bundled_path,
+    override_path,
+)
 from scrapers.wechat.v411 import WechatChannelsPcScraper as ChannelsV411
 from scrapers.wechat.v411 import WechatOfficialPcScraper as OfficialV411
 from scrapers.wechat.v411 import WechatWindowManager as WindowManagerV411
@@ -41,10 +45,18 @@ def _infer_version_by_config() -> str:
     误走 v411 → 找 config.wechat_pc.json（没有）→ 空配置启动失败。
     """
     try:
-        if (config.BASE_DIR / "config.wechat_pc_417.json").exists():
-            return "4.1.7"
-        if (config.BASE_DIR / "config.wechat_pc.json").exists():
-            return "4.1.11"
+        for filename, version in (
+            (CONFIG_417_FILENAME, "4.1.7"),
+            (CONFIG_411_FILENAME, "4.1.11"),
+        ):
+            if override_path(filename).exists():
+                return version
+        for filename, version in (
+            (CONFIG_417_FILENAME, "4.1.7"),
+            (CONFIG_411_FILENAME, "4.1.11"),
+        ):
+            if bundled_path(filename).exists():
+                return version
     except Exception:
         logger.debug("忽略非致命异常", exc_info=True)
     return "4.1.11"
@@ -59,10 +71,10 @@ def ensure_default_wechat_config() -> None:
     """
     if not getattr(sys, "frozen", False):
         return
-    target = config.BASE_DIR / "config.wechat_pc_417.json"
+    target = override_path(CONFIG_417_FILENAME)
     if target.exists():
         return
-    bundled = Path(getattr(sys, "_MEIPASS", "")) / "config.wechat_pc_417.json"
+    bundled = bundled_path(CONFIG_417_FILENAME)
     if not bundled.exists():
         return
     try:

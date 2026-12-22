@@ -10,9 +10,8 @@ import os
 import subprocess
 import time
 
-import pyautogui
-
 import config
+from scrapers.wechat.lazy_pyautogui import pyautogui
 from scrapers.wechat.v417.base import WechatPcBaseScraperV417
 
 logger = logging.getLogger(__name__)
@@ -356,7 +355,7 @@ class WechatChannelsPcScraperV417(WechatPcBaseScraperV417):
             return None
 
         try:
-            from video_processor import VideoProcessor
+            from analysis_agent.video_processor import VideoProcessor
 
             vp = VideoProcessor()
             transcription = vp._transcribe_with_mimo(video_path)

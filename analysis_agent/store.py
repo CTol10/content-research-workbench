@@ -87,6 +87,15 @@ class Store:
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE")
             _apply_migrations(db)
+        self._enable_wal()
+
+    def _enable_wal(self) -> None:
+        db = sqlite3.connect(self.path, timeout=15)
+        try:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.execute("PRAGMA synchronous=NORMAL")
+        finally:
+            db.close()
 
     def _backup_if_upgrading(self) -> Path | None:
         """Back up an existing database before applying pending migrations.
@@ -122,8 +131,9 @@ class Store:
         db = sqlite3.connect(self.path, timeout=15)
         db.row_factory = sqlite3.Row
         try:
+            db.execute("PRAGMA busy_timeout=15000")
+            db.execute("PRAGMA foreign_keys=ON")
             with db:
-                db.execute("PRAGMA foreign_keys=ON")
                 yield db
         finally:
             db.close()
@@ -354,20 +364,32 @@ class Store:
         review["direction"] = review["direction"] or review["data"]["direction"]
         return review
 
-    def correct(self, review_id, revision, correction):
+    def correct(self, review_id, revision, correction, *, reset_feedback=True):
         with self.connection() as db:
-            changed = db.execute(
-                """
-                UPDATE reviews SET correction=json_set(?, '$.memory_enabled', coalesce(
-                    (SELECT enabled FROM memory WHERE review_id=reviews.id),
-                    json_extract(correction, '$.memory_enabled'), 1)),
-                    diagnosis=NULL, revision=revision+1 WHERE id=? AND revision=?
-            """,
-                (encode(correction), review_id, revision),
-            ).rowcount
+            if reset_feedback:
+                changed = db.execute(
+                    """
+                    UPDATE reviews SET correction=json_set(?, '$.memory_enabled', coalesce(
+                        (SELECT enabled FROM memory WHERE review_id=reviews.id),
+                        json_extract(correction, '$.memory_enabled'), 1)),
+                        diagnosis=NULL, revision=revision+1 WHERE id=? AND revision=?
+                """,
+                    (encode(correction), review_id, revision),
+                ).rowcount
+            else:
+                changed = db.execute(
+                    """
+                    UPDATE reviews SET correction=json_set(?, '$.memory_enabled', coalesce(
+                        (SELECT enabled FROM memory WHERE review_id=reviews.id),
+                        json_extract(correction, '$.memory_enabled'), 1)),
+                        revision=revision+1 WHERE id=? AND revision=?
+                """,
+                    (encode(correction), review_id, revision),
+                ).rowcount
             if not changed:
                 raise ValueError("该记录已更新，请刷新后重试")
-            db.execute("DELETE FROM memory WHERE review_id=?", (review_id,))
+            if reset_feedback:
+                db.execute("DELETE FROM memory WHERE review_id=?", (review_id,))
         return revision + 1
 
     def migrate_feedback_schemas(self, previous, current):

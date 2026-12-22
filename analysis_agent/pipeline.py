@@ -455,7 +455,7 @@ class AnalysisAgent:
         self.save_analysis(source, result, direction_override=(scope, previous_snapshot))
         return result
 
-    def review(self, review_id, revision, direction, label, note, *, target=None, learn_note=False):
+    def review(self, review_id, revision, direction, label, note, *, target=None, learn_note=False, diagnose=True):
         if direction not in self.review_directions:
             raise ValueError("请选择已配置的方向")
         spec = self.review_directions[direction]
@@ -470,6 +470,7 @@ class AnalysisAgent:
         record = self.store.get(review_id)
         if record is None:
             raise ValueError("复核记录不存在")
+        existing = record["correction"] or {}
         original_target = record["target"] if record["target"] is not None else record["data"]["context"]["target"]
         if target is not None:
             if not isinstance(target, str) or len(target.strip()) > 300:
@@ -477,19 +478,40 @@ class AnalysisAgent:
             if direction == UNKNOWN and target.strip():
                 raise ValueError("范围外评论的评价对象应留空")
             correction["target"] = target.strip()
-        changed = (
-            bool(record["error"])
-            or direction != record["direction"]
-            or correction["label"] != record["prediction"]
-            or (target is not None and correction["target"] != original_target)
-        )
+        if existing:
+            current_direction = existing.get("direction", record["direction"])
+            current_label = existing.get("label", record["prediction"])
+            current_target = existing.get("target", original_target)
+            content_changed = (
+                direction != current_direction
+                or correction["label"] != current_label
+                or correction.get("target", original_target) != current_target
+            )
+        else:
+            content_changed = (
+                bool(record["error"])
+                or direction != record["direction"]
+                or correction["label"] != record["prediction"]
+                or (target is not None and correction["target"] != original_target)
+            )
+        note_changed = correction["note"] != (existing.get("note") or "")
         if learn_note and not note.strip():
             raise ValueError("提炼边界规则前请填写复核说明")
         if learn_note:
             correction["learn_note"] = True
-        correction["learn"] = changed or learn_note
+        if not content_changed and not learn_note:
+            if existing:
+                if not note_changed:
+                    return False
+                correction["learn"] = bool(existing.get("learn"))
+                self.store.correct(review_id, revision, correction, reset_feedback=False)
+                return False
+            correction["learn"] = False
+            self.store.correct(review_id, revision, correction)
+            return False
+        correction["learn"] = True
         new_revision = self.store.correct(review_id, revision, correction)
-        if correction["learn"]:
+        if diagnose:
             return self.retry_feedback(review_id, new_revision)
         return False
 

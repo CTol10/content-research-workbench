@@ -5,34 +5,48 @@ import re
 from collections import Counter
 
 import config
+from analysis_agent.json_utils import _extract_json_object
 from analysis_agent.model_http import post_json
 from analysis_agent.settings import encode
-from classifier import _extract_json_object
+
+
+class ChatModel:
+    """OpenAI-compatible chat provider with MiMo-compatible defaults."""
+
+    def __init__(self):
+        self.api_key = config._load_api_key("RESEARCH_CHAT_API_KEY") or config.MIMO_API_KEY
+        self.base_url = (config._load_api_key("RESEARCH_CHAT_BASE_URL") or config.MIMO_BASE_URL).rstrip("/")
+        self.model = config._load_api_key("RESEARCH_CHAT_MODEL") or config.MIMO_MODEL
+        self.is_mimo = self.base_url == config.MIMO_BASE_URL.rstrip("/")
+
+    def __call__(self, system: str, data: dict) -> dict:
+        if not self.api_key:
+            raise ValueError("请设置 MIMO_API_KEY 或 RESEARCH_CHAT_API_KEY")
+        payload = {
+            "model": self.model,
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": encode(data)}],
+            "response_format": {"type": "json_object"},
+            "temperature": 0,
+            "max_tokens": 1400,
+        }
+        if self.is_mimo:
+            payload["thinking"] = {"type": "disabled"}
+        response = post_json(
+            f"{self.base_url}/chat/completions",
+            headers={"Authorization": f"Bearer {self.api_key}"},
+            payload=payload,
+            timeout=30,
+            model=self.model,
+            endpoint="analysis_chat",
+        )
+        result = json.loads(_extract_json_object(response["choices"][0]["message"]["content"] or ""))
+        if not isinstance(result, dict):
+            raise ValueError("模型必须返回 JSON 对象")
+        return result
 
 
 def chat(system: str, data: dict) -> dict:
-    if not config.MIMO_API_KEY:
-        raise ValueError("请设置 MIMO_API_KEY")
-    payload = {
-        "model": config.MIMO_MODEL,
-        "messages": [{"role": "system", "content": system}, {"role": "user", "content": encode(data)}],
-        "response_format": {"type": "json_object"},
-        "temperature": 0,
-        "thinking": {"type": "disabled"},
-        "max_tokens": 1400,
-    }
-    response = post_json(
-        f"{config.MIMO_BASE_URL}/chat/completions",
-        headers={"Authorization": f"Bearer {config.MIMO_API_KEY}"},
-        payload=payload,
-        timeout=30,
-        model=config.MIMO_MODEL,
-        endpoint="analysis_chat",
-    )
-    result = json.loads(_extract_json_object(response["choices"][0]["message"]["content"] or ""))
-    if not isinstance(result, dict):
-        raise ValueError("模型必须返回 JSON 对象")
-    return result
+    return ChatModel()(system, data)
 
 
 class Embeddings:

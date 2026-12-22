@@ -9,19 +9,22 @@ logger = logging.getLogger("scraper")
 
 
 def _resolve_config_path(filename: str) -> Path | None:
-    """Resolve a config file path — checks exe directory first, then CWD.
+    """Resolve a config file path — override first, then CWD, then bundled default.
 
     scraper 实际按 config.BASE_DIR（exe 同目录）读取；这里保持同序，
     避免 CWD≠exe 目录时误判配置缺失（例如从其他目录调起 exe）。
     """
-    import config
+    from scrapers.wechat.config_paths import bundled_path, override_path
 
-    base_path = config.BASE_DIR / filename
+    base_path = override_path(filename)
     if base_path.exists():
         return base_path
     cwd_path = Path(filename)
     if cwd_path.exists():
         return cwd_path
+    bundled = bundled_path(filename)
+    if bundled.exists():
+        return bundled
     return None
 
 

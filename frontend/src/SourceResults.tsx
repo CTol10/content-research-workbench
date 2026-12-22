@@ -1,5 +1,6 @@
 import { Download } from 'lucide-react'
 import { useState } from 'react'
+import { download } from './api'
 
 export type SourceSelection = { batch_id: string; row_ids: number[] }
 
@@ -25,10 +26,24 @@ export function SourceResults({ batch, disabled, onUse, showExport = true }: {
 }) {
   const [selected, setSelected] = useState(new Set<number>())
   const [page, setPage] = useState(0)
+  const [exporting, setExporting] = useState(false)
+  const [exportError, setExportError] = useState('')
   const rows = batch?.rows ?? []
   const available = rows.filter(row => !row.desktop_required)
   const pageCount = Math.ceil(rows.length / pageSize)
   const busy = batch.state === 'running'
+
+  async function exportBatch() {
+    setExporting(true)
+    setExportError('')
+    try {
+      await download(`/source-search/${batch.id}/export`, `原始底表-${batch.id.slice(0, 8)}.xlsx`)
+    } catch (problem) {
+      setExportError((problem as Error).message)
+    } finally {
+      setExporting(false)
+    }
+  }
 
   if (batch.state === 'running') {
     return <div role="status" className="stack search-progress">
@@ -38,6 +53,7 @@ export function SourceResults({ batch, disabled, onUse, showExport = true }: {
   }
   return <section className="stack" aria-label="帖子检索结果">
     {batch.error && <p className="error" role="alert">{batch.error}</p>}
+    {exportError && <p className="error" role="alert">{exportError}</p>}
     {batch.index_error && batch.index_error !== batch.error && <p className="notice">{batch.index_error}</p>}
     {Boolean(batch.native_reports?.length) && <div className="notice">
       <ul>
@@ -67,8 +83,9 @@ export function SourceResults({ batch, disabled, onUse, showExport = true }: {
         <p role="status"><strong>{rows.length} 篇帖子</strong>
           {batch.matched && batch.matched > rows.length ? ` · 从 ${batch.matched} 篇中保留最近发布的帖子` : ''}
         </p>
-        {showExport && <a className="button search-export" href={`/api/source-search/${batch.id}/export`}>
-          <Download size={16} aria-hidden="true" />导出本批 Excel</a>}
+        {showExport && <button type="button" className="button search-export" disabled={exporting}
+          onClick={() => void exportBatch()}>
+          <Download size={16} aria-hidden="true" />{exporting ? '正在导出…' : '导出本批 Excel'}</button>}
       </div>
       <div className="action-row">
         <button type="button" className="button" disabled={!available.length || busy || disabled}

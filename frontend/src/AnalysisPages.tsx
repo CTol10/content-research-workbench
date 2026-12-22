@@ -1,7 +1,7 @@
 import { ArrowUpRight, Database, Download, Search } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
-  api, jobPath, saveJson, sentiments, type Comment, type EvidenceStatus, type Job, type Label,
+  api, ApiError, download, jobPath, saveJson, sentiments, type Comment, type EvidenceStatus, type Job, type Label,
   type Report, type ResearchResult, type Review, type Sentiment,
 } from './api'
 
@@ -53,7 +53,20 @@ export function ResultsPage({ job }: { job: Job }) {
   const [error, setError] = useState('')
   const [refresh, setRefresh] = useState(0)
   const [postPage, setPostPage] = useState(0)
+  const [exporting, setExporting] = useState(false)
   const path = jobPath(job.id)
+
+  async function exportResults() {
+    setExporting(true)
+    setError('')
+    try {
+      await download(`${path}/export`, `分析结果-${job.id.slice(0, 8)}.xlsx`)
+    } catch (problem) {
+      setError((problem as Error).message)
+    } finally {
+      setExporting(false)
+    }
+  }
 
   useEffect(() => {
     const controller = new AbortController()
@@ -74,9 +87,9 @@ export function ResultsPage({ job }: { job: Job }) {
           .map(([label, key]) => <div className="metric panel" key={key}><span>{label}</span><strong>{report.totals[key]}</strong></div>)}
       </div>
       <div className="action-row">
-        <a className="button" href={`${path}/export`} download>
-          <Download size={16} aria-hidden="true" />下载分析结果 Excel
-        </a>
+        <button type="button" className="button" disabled={exporting} onClick={() => void exportResults()}>
+          <Download size={16} aria-hidden="true" />{exporting ? '正在导出…' : '下载分析结果 Excel'}
+        </button>
         <span className="muted">包含原始底表、评论与正文的标签和情感标注。</span>
       </div>
       {Object.entries(report.directions).map(([key, direction]) => Object.keys(direction.tags).length > 0 &&
@@ -88,7 +101,8 @@ export function ResultsPage({ job }: { job: Job }) {
                 <span key={sentiment} className="chip">{sentiment} {counts[sentiment]}</span>)}</span></div>)}
           </div>
         </section>)}
-      {selected && <ReviewEditor key={selected} job={job} reviewId={selected} close={() => setSelected('')}
+      {selected && <ReviewEditor key={selected} job={job} reviewId={selected}
+        close={() => { setSelected(''); setRefresh(value => value + 1) }}
         onSave={() => { setSelected(''); setRefresh(value => value + 1) }} />}
       {(() => {
         const pageSize = 10
@@ -128,29 +142,47 @@ function ReviewEditor({ job, reviewId, close, onSave }: { job: Job; reviewId: st
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
+  const applyRecord = useCallback((data: Review) => {
+    setRecord(data)
+    setDirection(data.correction?.direction ?? data.direction)
+    setLabel(data.correction?.label ?? data.prediction)
+    setTarget((data.correction?.direction ?? data.direction) === 'unknown' ? ''
+      : data.correction?.target ?? data.target ?? data.data.context.target ?? '')
+    setNote(data.correction?.note ?? '')
+  }, [])
+
   useEffect(() => {
     const controller = new AbortController()
-    api<Review>(path, undefined, controller.signal).then(data => {
-      setRecord(data)
-      setDirection(data.correction?.direction ?? data.direction)
-      setLabel(data.correction?.label ?? data.prediction)
-      setTarget((data.correction?.direction ?? data.direction) === 'unknown' ? ''
-        : data.correction?.target ?? data.target ?? data.data.context.target ?? '')
-      setNote(data.correction?.note ?? '')
-    }).catch(problem => { if (!controller.signal.aborted) setError(problem.message) })
+    api<Review>(path, undefined, controller.signal).then(applyRecord)
+      .catch(problem => { if (!controller.signal.aborted) setError(problem.message) })
     return () => controller.abort()
-  }, [path])
+  }, [path, applyRecord])
 
   async function submit(diagnose = false) {
     if (!record) return
     setError('')
     setBusy(true)
     try {
-      if (diagnose) await api(`${path}/diagnose`, {})
-      else await api(path, { revision: record.revision, direction, label, target, note, learn_note: learn })
+      const saved = diagnose
+        ? await api<Review>(`${path}/diagnose`, {})
+        : await api<Review>(path, { revision: record.revision, direction, label, target, note, learn_note: learn })
+      applyRecord(saved)
+      if (!diagnose && saved.correction?.learn && !saved.diagnosis) {
+        try {
+          applyRecord(await api<Review>(`${path}/diagnose`, {}))
+          onSave()
+        } catch (problem) {
+          setError(`复核已保存，归因待重试：${(problem as Error).message}`)
+        }
+        return
+      }
       onSave()
-    } catch (problem) { setError((problem as Error).message) }
-    finally { setBusy(false) }
+    } catch (problem) {
+      if (problem instanceof ApiError && problem.status === 409) {
+        try { applyRecord(await api<Review>(path)) } catch { /* keep original error */ }
+      }
+      setError((problem as Error).message)
+    } finally { setBusy(false) }
   }
 
   return <section className="panel review-panel" aria-labelledby="review-heading">

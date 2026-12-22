@@ -23,17 +23,3 @@ CREATE TABLE IF NOT EXISTS research_evidence (
 
 CREATE INDEX IF NOT EXISTS research_evidence_search_scope
     ON research_evidence (scope, embedding_version, revision, dimensions, kind);
-CREATE TABLE IF NOT EXISTS research_schema_migrations (
-    version text PRIMARY KEY,
-    applied_at timestamptz NOT NULL DEFAULT now()
-);
-INSERT INTO research_schema_migrations (version) VALUES ('0001_evidence_schema')
-    ON CONFLICT (version) DO NOTHING;
-INSERT INTO research_schema_migrations (version) VALUES ('0002_dimension_hnsw_indexes')
-    ON CONFLICT (version) DO NOTHING;
-
--- `embedding` is an untyped `vector` column because embedding models can differ
--- in dimension, and pgvector requires a fixed dimension for HNSW/IVFFlat.
--- PgVectorIndex creates one partial expression HNSW index per observed
--- dimension (`research_evidence_hnsw_<dim>` on `(embedding::vector(dim))`)
--- when a corpus is indexed. The B-tree above still narrows scope filters.

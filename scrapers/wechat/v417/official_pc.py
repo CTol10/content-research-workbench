@@ -9,8 +9,7 @@ Qt window is used only for the search bar; everything else
 import logging
 import time
 
-import pyautogui
-
+from scrapers.wechat.lazy_pyautogui import pyautogui
 from scrapers.wechat.v417.base import WechatPcBaseScraperV417
 
 logger = logging.getLogger(__name__)

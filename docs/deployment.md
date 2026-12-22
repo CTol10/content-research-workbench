@@ -16,7 +16,7 @@
    docker compose up -d --build
    ```
 
-3. 访问 `http://127.0.0.1:8765/`。若未设置 `RESEARCH_WORKBENCH_TOKEN`，工作台会在启动日志中打印一次性随机访问令牌，请从 `docker compose logs workbench` 获取并通过 `/?token=...` 打开。
+3. 访问 `http://127.0.0.1:8765/`。若未设置 `RESEARCH_WORKBENCH_TOKEN`，工作台会在启动日志中打印一次性随机访问令牌，请从 `docker compose logs workbench` 获取并通过 `/#token=...` 打开。
 
 - 存活探针：`GET /healthz`（无需鉴权，仅供容器/反向代理探活）。
 - 就绪与诊断：`GET /api/v1/health`（需要 Bearer 令牌，返回 PostgreSQL、模型和 `model_metrics` 指标）。

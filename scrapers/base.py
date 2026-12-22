@@ -4,6 +4,7 @@ import logging
 import os
 import random
 import sys
+import threading
 from abc import ABC, abstractmethod
 from pathlib import Path
 
@@ -257,21 +258,24 @@ class BaseScraper(ABC):
         print(f"{'=' * 50}")
         sys.stdout.flush()
 
-        # Read from stdin in a thread — input() can be unreliable across threads,
-        # so we use sys.stdin.readline() instead.
-        import concurrent.futures
+        # Read from stdin in a daemon thread so a timeout is not blocked by the
+        # context manager joining an input thread that is still waiting on stdin.
+        done = threading.Event()
 
-        loop = asyncio.get_event_loop()
-        with concurrent.futures.ThreadPoolExecutor() as pool:
+        def wait_for_input():
             try:
-                await asyncio.wait_for(
-                    loop.run_in_executor(pool, sys.stdin.readline),
-                    timeout=timeout,
-                )
-            except TimeoutError:
-                print(f"[{self.platform_name}] 等待超时（{timeout}秒）。")
-                await self.stop()
-                return False
+                sys.stdin.readline()
+            finally:
+                done.set()
+
+        threading.Thread(target=wait_for_input, daemon=True, name=f"{self.platform_name}-login-input").start()
+        deadline = asyncio.get_running_loop().time() + max(0.0, timeout)
+        while not done.is_set() and asyncio.get_running_loop().time() < deadline:
+            await asyncio.sleep(0.1)
+        if not done.is_set():
+            print(f"[{self.platform_name}] 等待超时（{timeout}秒）。")
+            await self.stop()
+            return False
 
         await self.save_cookies(self._context)
         print(f"[{self.platform_name}] Cookie 已保存。")

@@ -6,8 +6,8 @@ from hashlib import sha256
 
 from flask import Response, abort, redirect, render_template, request, send_file, session, url_for
 
+from analysis_agent.legacy.review.review_context import ReviewContext
 from analysis_agent.project import load_project
-from analysis_agent.review_context import ReviewContext
 from analysis_agent.settings import SENTIMENTS, encode
 
 

@@ -6,7 +6,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from classifier import classify_content_expanded
+from analysis_agent.legacy.hotel_classifier import classify_content_expanded
 from cli.excel_io import init_output_workbook
 from scrapers.comment_cleaner import clean_comment_content
 

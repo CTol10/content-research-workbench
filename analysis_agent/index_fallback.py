@@ -143,16 +143,19 @@ async def _search_headless(pairs, results):
     """Last resort: headless launch of the logged-in profile (no Chrome running)."""
     import config
     from analysis_agent.native_search import HEADLESS_UA
+    from scrapers.browser_env import select_browser_channel
 
+    channel = select_browser_channel()
+    channel_options = {"channel": channel} if channel else {}
     async with async_playwright() as pw:
         context = await pw.chromium.launch_persistent_context(
             str(config.COOKIE_DIR / "_browser_profile"),
-            channel="chrome",
             headless=True,
             locale="zh-CN",
             timezone_id="Asia/Shanghai",
             user_agent=HEADLESS_UA,
             args=["--disable-blink-features=AutomationControlled"],
+            **channel_options,
         )
         try:
             await _run_pairs(context, pairs, results, "无头登录态")

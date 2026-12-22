@@ -4,8 +4,8 @@ import json
 import pytest
 
 from analysis_agent.evaluation import compare_results, evaluate
+from analysis_agent.legacy.review.review_web import create_app
 from analysis_agent.pipeline import DEFAULT_DIRECTIONS, AnalysisAgent
-from analysis_agent.review_web import create_app
 
 
 class FakeModel:
@@ -109,6 +109,61 @@ def setup_agent(tmp_path, monkeypatch):
 
 def post(url, title="酒店", body="大堂和客房已翻新", narration="枕头太硬，早上起来脖子疼"):
     return {"url": url, "title": title, "body": body, "narration": narration}
+
+
+def test_review_noop_and_note_only_preserve_memory(setup_agent):
+    agent, model = setup_agent
+    source = {**post("https://v.douyin.com/fixture/"), "resolved_url": "https://www.douyin.com/video/123"}
+    record = agent.analyze_post(source, ["睡醒后确实不舒服"])["records"][0]
+    label = {"tags": {"睡眠": "负面"}, "has_comparison": "否"}
+    assert agent.review(record["id"], 0, "hotel", label, "结合枕头的口播")
+    saved = agent.store.get(record["id"])
+    revision = saved["revision"]
+    assert saved["diagnosis"] is not None
+    assert agent.store.has_memory("hotel", agent.schemas["hotel"], agent.embed.version)
+    calls_before = len(model.calls)
+
+    assert agent.review(record["id"], revision, "hotel", label, "结合枕头的口播") is False
+    unchanged = agent.store.get(record["id"])
+    assert unchanged["revision"] == revision
+    assert unchanged["diagnosis"] == saved["diagnosis"]
+    assert len(model.calls) == calls_before
+    assert agent.store.has_memory("hotel", agent.schemas["hotel"], agent.embed.version)
+
+    assert agent.review(record["id"], revision, "hotel", label, "补充说明") is False
+    noted = agent.store.get(record["id"])
+    assert noted["revision"] == revision + 1
+    assert noted["correction"]["note"] == "补充说明"
+    assert noted["correction"]["learn"] is True
+    assert noted["diagnosis"] == saved["diagnosis"]
+    assert len(model.calls) == calls_before
+    assert agent.store.has_memory("hotel", agent.schemas["hotel"], agent.embed.version)
+
+
+def test_review_can_save_before_diagnosis_and_retry_after_failure(setup_agent):
+    agent, model = setup_agent
+    record = agent.analyze_post(post("https://v.douyin.com/fixture/"), ["睡醒后确实不舒服"])["records"][0]
+    label = {"tags": {"睡眠": "负面"}, "has_comparison": "否"}
+    calls_before = len(model.calls)
+    agent.review(record["id"], 0, "hotel", label, "结合枕头的口播", diagnose=False)
+    saved = agent.store.get(record["id"])
+    assert saved["revision"] == 1
+    assert saved["correction"]["label"] == label
+    assert saved["correction"]["learn"] is True
+    assert saved["diagnosis"] is None
+    assert len(model.calls) == calls_before
+
+    model.fail_diagnosis = True
+    with pytest.raises(ValueError, match="temporary model error"):
+        agent.retry_feedback(record["id"], 1)
+    still = agent.store.get(record["id"])
+    assert still["revision"] == 1
+    assert still["correction"]["label"] == label
+    assert still["diagnosis"] is None
+
+    model.fail_diagnosis = False
+    assert agent.retry_feedback(record["id"], 1)
+    assert agent.store.get(record["id"])["diagnosis"] is not None
 
 
 def test_review_retry_vector_memory_and_evaluation_holdout(setup_agent, tmp_path, monkeypatch):
@@ -536,6 +591,77 @@ def test_collection_graph_resumes_login_without_repeating_discovery(setup_agent,
     asyncio.run(run())
     assert discovery_calls == [["问界 M8"]]
     assert captures == [(url, "automatic"), (url, "manual")]
+
+
+def test_collection_graph_login_wait_times_out(setup_agent, tmp_path):
+    from contextlib import asynccontextmanager
+
+    from analysis_agent.collection_graph import prepare_collection
+
+    agent, _ = setup_agent
+    url = "https://www.dongchedi.com/article/123"
+    project = {
+        "goal": "问界 M8",
+        "queries": [],
+        "sources": [{"url": url, "title": "续航实测"}],
+        "directions": agent.directions,
+    }
+
+    class Browser:
+        @asynccontextmanager
+        async def open(self, *, headless):
+            yield "manual" if not headless else "automatic"
+
+        async def navigate(self, target, session, **kwargs):
+            assert target == url
+
+        async def fetch(self, target, session):
+            return {"login_required": True}
+
+    @asynccontextmanager
+    async def server():
+        yield Browser()
+
+    async def run():
+        invocation = {"discover": lambda task: task, "open_server": server}
+        first = await prepare_collection(tmp_path, project, {}, **invocation)
+        assert first["login"]["url"] == url
+        result = await prepare_collection(
+            tmp_path, project, {"login_action": "open", "login_timeout": 0.05}, **invocation
+        )
+        assert "超时" in result["login"]["message"]
+        assert not (tmp_path / "login-window.json").exists()
+        assert not (tmp_path / "login-continue").exists()
+
+    asyncio.run(run())
+
+
+def test_worker_main_persists_error_and_releases_locks(tmp_path, monkeypatch):
+    import sqlite3
+
+    from analysis_agent import collection
+
+    directory = tmp_path / "job"
+    directory.mkdir()
+    (directory / "options.json").write_text("{}", encoding="utf-8")
+
+    def fail(_directory):
+        raise RuntimeError("worker boom")
+
+    monkeypatch.setattr(collection, "run_job", fail)
+    with pytest.raises(RuntimeError, match="worker boom"):
+        collection.main(str(directory))
+
+    error = json.loads((directory / "worker-error.json").read_text(encoding="utf-8"))
+    assert error["stage"] == "run"
+    assert error["error_type"] == "RuntimeError"
+    assert "worker boom" in error["message"]
+    for path in (tmp_path / "worker.sqlite", directory / "worker.sqlite"):
+        connection = sqlite3.connect(path, timeout=0)
+        try:
+            connection.execute("BEGIN EXCLUSIVE")
+        finally:
+            connection.close()
 
 
 def test_public_site_search_and_collection(setup_agent, tmp_path, monkeypatch):
@@ -1218,7 +1344,7 @@ def test_routing_rule_update_reuses_compatible_label_feedback(setup_agent):
     reopened.store.set_memory_enabled(predicted["id"], 1, False)
     model.fail_diagnosis = True
     with pytest.raises(ValueError, match="temporary model error"):
-        reopened.review(predicted["id"], 2, "hotel", {"tags": {"价格": "中性"}}, "补充评价边界")
+        reopened.review(predicted["id"], 2, "hotel", {"tags": {"价格": "中性"}}, "补充评价边界", learn_note=True)
     model.fail_diagnosis = False
     assert reopened.retry_feedback(predicted["id"], 3)
     assert reopened.store.get(predicted["id"])["memory_enabled"] == 0
@@ -1651,7 +1777,7 @@ def test_agent_resume_keeps_retrying_failed_transcription(setup_agent, tmp_path,
 
     import config
     import main
-    import video_processor
+    from analysis_agent import video_processor
     from scrapers.toutiao import ToutiaoScraper
 
     agent, _ = setup_agent
@@ -2002,7 +2128,7 @@ def test_project_form_edits_existing_directions_and_downloads_valid_project(setu
     search_url = "https://www.toutiao.com/article/456/"
     ignored_url = "https://www.toutiao.com/article/789/"
     monkeypatch.setattr(
-        "analysis_agent.review_project.search_candidates",
+        "analysis_agent.legacy.review.review_project.search_candidates",
         lambda project, **kwargs: [
             {"url": ignored_url, "title": "独立餐厅", "snippet": "餐厅介绍"},
             {"url": search_url, "title": "酒店入住体验", "snippet": "住宿办理", "queries": ["入住办理"]},

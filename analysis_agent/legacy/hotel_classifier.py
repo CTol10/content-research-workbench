@@ -1,7 +1,6 @@
-"""Content classification using Xiaomi MiMo-v2.5 API.
+"""Legacy hotel-specific classifier for the non-Agent CLI path.
 
-Analyzes post content against 16 predefined tags with sentiment,
-and detects whether the post compares with other hotels.
+The general analysis pipeline uses configurable directions and memory instead.
 """
 
 import json
@@ -11,6 +10,7 @@ import re
 import requests
 
 import config
+from analysis_agent.json_utils import _extract_json_object
 
 logger = logging.getLogger(__name__)
 
@@ -807,49 +807,6 @@ SHORT_COMMENT_PROMPT = (
 def build_user_prompt(post_content: str) -> str:
     """Build the user message for the API call."""
     return f"请分析以下帖子内容：\n\n{post_content}"
-
-
-def _extract_json_object(text: str) -> str:
-    """从模型响应里抠第一个完整 JSON 对象，容忍 markdown 围栏和尾部多余文本。
-
-    MiMo 即便设了 response_format=json_object，偶尔仍返回 ```json 围栏
-    或在 JSON 后追加说明文字，导致 json.loads 报 "Extra data"。
-    """
-    text = (text or "").strip()
-    # 剥掉 markdown 代码围栏（```json ... ``` 或 ``` ... ```）
-    if text.startswith("```"):
-        lines = text.split("\n")
-        if lines and lines[0].strip().startswith("```"):
-            lines = lines[1:]
-        if lines and lines[-1].strip().startswith("```"):
-            lines = lines[:-1]
-        text = "\n".join(lines).strip()
-    # 抠第一个平衡的 {...}，忽略其后多余文本（处理 "Extra data"）
-    start = text.find("{")
-    if start == -1:
-        return text  # 没有 {，交给 json.loads 报错
-    depth = 0
-    in_str = False
-    esc = False
-    for i in range(start, len(text)):
-        ch = text[i]
-        if in_str:
-            if esc:
-                esc = False
-            elif ch == "\\":
-                esc = True
-            elif ch == '"':
-                in_str = False
-        else:
-            if ch == '"':
-                in_str = True
-            elif ch == "{":
-                depth += 1
-            elif ch == "}":
-                depth -= 1
-                if depth == 0:
-                    return text[start : i + 1]
-    return text  # 没找到闭合，原样交给 json.loads
 
 
 def parse_response(response_text: str) -> dict:

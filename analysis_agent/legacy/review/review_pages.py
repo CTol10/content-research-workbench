@@ -4,8 +4,8 @@ import secrets
 
 from flask import Response, abort, redirect, render_template, request, session
 
+from analysis_agent.legacy.review.review_context import PENDING_REASONS, REVIEWED_REASONS, ReviewContext, review_reason
 from analysis_agent.report import current_posts
-from analysis_agent.review_context import PENDING_REASONS, REVIEWED_REASONS, ReviewContext, review_reason
 from analysis_agent.settings import SENTIMENTS, UNKNOWN, encode
 
 

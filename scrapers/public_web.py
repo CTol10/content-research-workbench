@@ -1,42 +1,24 @@
 """Read public HTML without executing page scripts or forwarding credentials."""
 
 import asyncio
-import ipaddress
 import re
-import socket
 import ssl
 from time import monotonic
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urljoin
 
 import urllib3
 
+from scrapers.url_safety import public_domain, validate_public_url
 
-def public_domain(host):
-    return (
-        isinstance(host, str)
-        and len(host) <= 110
-        and not host.endswith((".example", ".invalid", ".localhost", ".local", ".test", ".onion", ".internal"))
-        and bool(re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}", host))
-    )
+__all__ = ["PublicWebScraper", "extract_html", "fetch_html", "public_domain"]
 
 
 def fetch_html(url):
     for _ in range(4):
-        parts = urlsplit(url)
+        parts, addresses = validate_public_url(url)
         host = parts.hostname
         port = 443 if parts.scheme == "https" else 80
-        if (
-            parts.scheme not in {"http", "https"}
-            or not public_domain(host)
-            or parts.username is not None
-            or parts.port not in (None, port)
-        ):
-            raise ValueError("通用采集只接受公开网页地址")
-        addresses = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
-        ips = [ipaddress.ip_address(item[4][0]) for item in addresses]
-        if not ips or any(not ip.is_global or ip.is_multicast or ip.is_reserved for ip in ips):
-            raise ValueError("通用采集只连接公开网络地址")
-        address = addresses[0][4][0]
+        address = addresses[0]
         if parts.scheme == "https":
             pool = urllib3.HTTPSConnectionPool(
                 address, port, assert_hostname=host, server_hostname=host, ssl_context=ssl.create_default_context()

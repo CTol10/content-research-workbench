@@ -26,6 +26,7 @@ export type Job = {
   login_window: boolean
   has_results: boolean
   created: number
+  error?: { stage?: string; message?: string; error_type?: string } | null
 }
 export type Health = { status: string; postgres: boolean; model: boolean; tool_model: boolean }
 export const sentiments = ['正面', '中性', '负面'] as const
@@ -62,13 +63,36 @@ export type ResearchResult = {
 function authToken(): string {
   const url = new URL(window.location.href)
   const fromQuery = url.searchParams.get('token')
-  if (fromQuery) {
-    localStorage.setItem('workbench_token', fromQuery)
-    url.searchParams.delete('token')
+  const fromHash = url.hash.startsWith('#token=') ? decodeURIComponent(url.hash.slice('#token='.length)) : ''
+  const candidate = fromQuery || fromHash
+  if (candidate) {
+    localStorage.setItem('workbench_token', candidate)
+    if (fromQuery) url.searchParams.delete('token')
+    if (fromHash) url.hash = 'task'
     window.history.replaceState(null, '', url)
-    return fromQuery
+    return candidate
   }
   return localStorage.getItem('workbench_token') || ''
+}
+
+export class ApiError extends Error {
+  status: number
+
+  constructor(message: string, status: number) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+  }
+}
+
+function responseError(data: unknown, fallback: string): string {
+  const detail = (data as { detail?: unknown } | null)?.detail
+  if (typeof detail === 'string') return detail
+  if (Array.isArray(detail)) {
+    const message = detail.map((issue: { msg?: string }) => issue.msg).filter(Boolean).join('；')
+    if (message) return message
+  }
+  return fallback
 }
 
 export async function api<T>(path: string, body?: object, signal?: AbortSignal): Promise<T> {
@@ -82,11 +106,38 @@ export async function api<T>(path: string, body?: object, signal?: AbortSignal):
   })
   const data = await response.json().catch(() => null)
   if (!response.ok || data === null) {
-    const detail = data?.detail
-    const message = typeof detail === 'string' ? detail : detail?.map?.((issue: { msg: string }) => issue.msg).join('；')
-    throw new Error(message || `工作台请求失败（HTTP ${response.status}）`)
+    throw new ApiError(responseError(data, `工作台请求失败（HTTP ${response.status}）`), response.status)
   }
   return data as T
+}
+
+function downloadFilename(disposition: string | null, fallback: string): string {
+  if (!disposition) return fallback
+  const encoded = disposition.match(/filename\*=UTF-8''([^;]+)/i)
+  if (encoded) {
+    try { return decodeURIComponent(encoded[1].trim()) } catch { /* use fallback */ }
+  }
+  const plain = disposition.match(/filename="?([^";]+)"?/i)
+  return plain?.[1] ?? fallback
+}
+
+export async function download(path: string, fallbackName: string): Promise<void> {
+  const token = authToken()
+  const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {}
+  const response = await fetch(`/api/v1${path}`, { headers })
+  if (!response.ok) {
+    const data = await response.json().catch(() => null)
+    throw new ApiError(responseError(data, `下载失败（HTTP ${response.status}）`), response.status)
+  }
+  const blob = await response.blob()
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = downloadFilename(response.headers.get('content-disposition'), fallbackName)
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 export const jobPath = (id: string) => `/jobs/${id}`

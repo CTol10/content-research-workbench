@@ -508,6 +508,8 @@ def validate_imported_posts(data):
         texts = [comment.get("text") if isinstance(comment, dict) else comment for comment in comments]
         if any(not isinstance(text, str) or not text.strip() for text in texts):
             raise ValueError(f"第 {index} 个帖子的评论须为非空文本")
+        if any(len(text) > 4000 for text in texts):
+            raise ValueError(f"第 {index} 个帖子包含超过 4000 字的评论")
         posts.append({"post": {"url": url, "platform": match_platform(url) or "local", **fields}, "comments": texts})
     return posts
 

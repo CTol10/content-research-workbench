@@ -10,6 +10,8 @@ import logging
 import time
 from dataclasses import dataclass
 
+from scrapers.wechat.win32 import user32
+
 logger = logging.getLogger(__name__)
 
 # Win32 constants
@@ -23,14 +25,14 @@ WM_CLOSE = 0x0010
 _MIN_MAIN_W = 400
 _MIN_MAIN_H = 300
 
-user32 = ctypes.windll.user32
 
-# Callback type for EnumWindows
-EnumWindowsProc = ctypes.WINFUNCTYPE(
-    ctypes.c_bool,
-    ctypes.wintypes.HWND,
-    ctypes.wintypes.LPARAM,
-)
+def _enum_windows_proc(callback):
+    callback_type = ctypes.WINFUNCTYPE(
+        ctypes.c_bool,
+        ctypes.wintypes.HWND,
+        ctypes.wintypes.LPARAM,
+    )
+    return callback_type(callback)
 
 
 @dataclass
@@ -94,7 +96,7 @@ class WechatWindowManager:
                 candidates.append(hwnd)
                 return True  # collect all, validate below
 
-            user32.EnumWindows(EnumWindowsProc(by_pid), 0)
+            user32.EnumWindows(_enum_windows_proc(by_pid), 0)
             # Largest first — main window is bigger than tooltip leftovers
             candidates.sort(key=lambda h: -self._window_area(h))
             for hwnd in candidates:
@@ -115,7 +117,7 @@ class WechatWindowManager:
                 candidates.append(hwnd)
             return True
 
-        user32.EnumWindows(EnumWindowsProc(by_title), 0)
+        user32.EnumWindows(_enum_windows_proc(by_title), 0)
         candidates.sort(key=lambda h: -self._window_area(h))
         for hwnd in candidates:
             if self._accept(hwnd, "title"):

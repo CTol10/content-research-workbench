@@ -689,17 +689,21 @@ def _open_search_context(playwright):
                 return context, False
         except Exception as error:
             logger.warning("连接本地 Chrome 失败 (%s)，尝试无头复用登录态 profile", type(error).__name__)
+    from scrapers.browser_env import select_browser_channel
+
+    channel = select_browser_channel()
+    channel_options = {"channel": channel} if channel else {}
     # 无头直接复用登录态 profile：Chrome 未运行时 profile 未锁定，登录态天然共享。
     # UA 必须去掉 HeadlessChrome 标记，否则懂车帝等平台拒绝渲染。
     try:
         context = playwright.chromium.launch_persistent_context(
             config.COOKIE_DIR / "_browser_profile",
-            channel="chrome",
             headless=True,
             locale="zh-CN",
             timezone_id="Asia/Shanghai",
             user_agent=HEADLESS_UA,
             args=["--disable-blink-features=AutomationControlled"],
+            **channel_options,
         )
         logger.info("无头复用登录态 profile 检索")
         return context, True
@@ -708,10 +712,10 @@ def _open_search_context(playwright):
     # 最后回退独立 profile（有头，供站内登录流程使用）。
     context = playwright.chromium.launch_persistent_context(
         config.COOKIE_DIR / "_source_search_profile",
-        channel="chrome",
         headless=False,
         locale="zh-CN",
         timezone_id="Asia/Shanghai",
+        **channel_options,
     )
     return context, True
 

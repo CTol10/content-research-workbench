@@ -7,8 +7,8 @@ import secrets
 from flask import Response, abort, render_template, request, session
 from werkzeug.exceptions import HTTPException
 
+from analysis_agent.legacy.review.review_context import ReviewContext
 from analysis_agent.project import validate_project
-from analysis_agent.review_context import ReviewContext
 from analysis_agent.settings import EVALUATION_LABELS, encode
 
 logger = logging.getLogger(__name__)
