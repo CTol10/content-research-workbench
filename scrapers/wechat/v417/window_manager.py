@@ -12,6 +12,8 @@ import subprocess
 import time
 from dataclasses import dataclass
 
+from scrapers.wechat.win32 import user32
+
 logger = logging.getLogger(__name__)
 
 # Win32 constants
@@ -23,8 +25,6 @@ _MIN_MAIN_W = 400
 _MIN_MAIN_H = 300
 _MIN_POPUP_W = 300
 _MIN_POPUP_H = 400
-
-user32 = ctypes.windll.user32
 
 
 @dataclass

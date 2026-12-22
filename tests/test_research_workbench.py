@@ -301,7 +301,6 @@ def test_pgvector_search_plan_uses_dimension_hnsw_index():
                         "scope": scope.scope,
                         "version": scope.embedding_version,
                         "revision": scope.revision,
-                        "dimensions": 2,
                         "kind": None,
                         "limit": 5,
                         "max_distance": 0.92,

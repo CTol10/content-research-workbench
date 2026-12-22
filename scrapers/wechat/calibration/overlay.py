@@ -23,6 +23,10 @@ import logging
 import threading
 from dataclasses import dataclass, field
 
+from scrapers.wechat.win32 import gdi32 as _gdi32
+from scrapers.wechat.win32 import kernel32 as _kernel32
+from scrapers.wechat.win32 import user32 as _user32
+
 logger = logging.getLogger(__name__)
 
 # ── Win32 constants ─────────────────────────────────────────────────
@@ -56,10 +60,6 @@ PS_DASH = 1
 VK_F5 = 0x74
 
 # ── Win32 function prototypes ──────────────────────────────────────
-
-_user32 = ctypes.windll.user32
-_gdi32 = ctypes.windll.gdi32
-_kernel32 = ctypes.windll.kernel32
 
 
 def _err(msg: str) -> str:

@@ -29,15 +29,20 @@ def search_sql(dimensions: int) -> str:
     dimensions = int(dimensions)
     return f"""
         SELECT id, kind, title, url, text
-        FROM research_evidence
-        WHERE scope = %(scope)s
-          AND embedding_version = %(version)s
-          AND revision = %(revision)s
-          AND dimensions = %(dimensions)s
-          AND (%(kind)s::text IS NULL OR kind = %(kind)s)
-          AND embedding::vector({dimensions}) <=> %(vector)s::vector({dimensions}) < %(max_distance)s
-        ORDER BY embedding::vector({dimensions}) <=> %(vector)s::vector({dimensions}), id
-        LIMIT %(limit)s
+        FROM (
+            SELECT id, kind, title, url, text,
+                   embedding::vector({dimensions}) <=> %(vector)s::vector({dimensions}) AS distance
+            FROM research_evidence
+            WHERE scope = %(scope)s
+              AND embedding_version = %(version)s
+              AND revision = %(revision)s
+              AND dimensions = {dimensions}
+              AND (%(kind)s::text IS NULL OR kind = %(kind)s)
+            ORDER BY embedding::vector({dimensions}) <=> %(vector)s::vector({dimensions})
+            LIMIT %(limit)s
+        ) AS nearest
+        WHERE distance < %(max_distance)s
+        ORDER BY distance, id
     """
 
 
@@ -182,7 +187,6 @@ class PgVectorIndex:
                     "scope": corpus.scope,
                     "version": corpus.embedding_version,
                     "revision": corpus.revision,
-                    "dimensions": dimensions,
                     "kind": kind,
                     "limit": limit,
                     "max_distance": MAX_COSINE_DISTANCE,
