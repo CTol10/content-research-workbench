@@ -9,9 +9,8 @@ import os
 import subprocess
 import time
 
-import pyautogui
-
 import config
+from scrapers.wechat.lazy_pyautogui import pyautogui
 from scrapers.wechat.v411.base import WechatPcBaseScraper
 
 logger = logging.getLogger(__name__)

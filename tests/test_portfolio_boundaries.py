@@ -1,5 +1,6 @@
 import asyncio
 import socket
+import subprocess
 import sys
 import threading
 from pathlib import Path
@@ -91,6 +92,16 @@ def test_portfolio_container_config_has_writable_runtime_paths():
         assert path in dockerfile
     assert "postgresql://research:" not in compose
     assert "RESEARCH_POSTGRES_PASSWORD" in compose
+
+
+def test_wechat_package_import_does_not_load_pyautogui():
+    result = subprocess.run(
+        [sys.executable, "-c", "import sys; import scrapers.wechat; assert 'pyautogui' not in sys.modules"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
 
 
 def test_wait_for_login_timeout_does_not_block_on_stdin(monkeypatch):

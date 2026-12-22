@@ -17,8 +17,6 @@ import logging
 import time
 from datetime import UTC, datetime
 
-import pyautogui
-
 from scrapers.wechat.calibration import (
     STEPS_V417,
     CalibrationOverlay,
@@ -27,6 +25,7 @@ from scrapers.wechat.calibration import (
     validate_region,
 )
 from scrapers.wechat.config_paths import CONFIG_417_FILENAME, override_path, resolve_path
+from scrapers.wechat.lazy_pyautogui import pyautogui
 from scrapers.wechat.v417.window_manager import WechatWindowManagerV417
 
 logger = logging.getLogger(__name__)

@@ -7,8 +7,7 @@ browser, extract post content and comments (including replies).
 import logging
 import time
 
-import pyautogui
-
+from scrapers.wechat.lazy_pyautogui import pyautogui
 from scrapers.wechat.v411.base import WechatPcBaseScraper
 
 logger = logging.getLogger(__name__)

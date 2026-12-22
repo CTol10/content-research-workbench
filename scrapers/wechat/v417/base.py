@@ -12,11 +12,11 @@ import time
 from abc import ABC, abstractmethod
 from pathlib import Path
 
-import pyautogui
 from PIL import Image, ImageChops, ImageStat
 
 import config
 from scrapers.wechat.config_paths import CONFIG_417_FILENAME, resolve_path
+from scrapers.wechat.lazy_pyautogui import pyautogui
 from scrapers.wechat.ocr import WechatOcr
 from scrapers.wechat.v417.window_manager import (
     WechatWindowManagerV417,
@@ -24,9 +24,6 @@ from scrapers.wechat.v417.window_manager import (
 )
 
 logger = logging.getLogger(__name__)
-
-pyautogui.PAUSE = 0.1
-pyautogui.FAILSAFE = False
 
 
 class WechatPcBaseScraperV417(ABC):

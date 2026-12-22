@@ -12,19 +12,15 @@ import subprocess
 import time
 from abc import ABC, abstractmethod
 
-import pyautogui
 from PIL import Image, ImageChops, ImageStat
 
 import config
 from scrapers.wechat.config_paths import CONFIG_411_FILENAME, resolve_path
+from scrapers.wechat.lazy_pyautogui import pyautogui
 from scrapers.wechat.ocr import WechatOcr
 from scrapers.wechat.v411.window_manager import WechatWindowManager, WindowRect
 
 logger = logging.getLogger(__name__)
-
-# Disable pyautogui failsafe pause (we handle our own safety)
-pyautogui.PAUSE = 0.1
-pyautogui.FAILSAFE = False
 
 
 class WechatPcBaseScraper(ABC):
