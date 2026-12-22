@@ -324,7 +324,7 @@ class BilibiliScraper(BaseScraper):
                 return None
 
             # Transcribe via VideoProcessor's internal pipeline
-            from video_processor import VideoProcessor
+            from analysis_agent.video_processor import VideoProcessor
 
             vp = VideoProcessor()
 

@@ -356,7 +356,7 @@ class WechatChannelsPcScraperV417(WechatPcBaseScraperV417):
             return None
 
         try:
-            from video_processor import VideoProcessor
+            from analysis_agent.video_processor import VideoProcessor
 
             vp = VideoProcessor()
             transcription = vp._transcribe_with_mimo(video_path)

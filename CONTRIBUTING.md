@@ -11,7 +11,7 @@ npm --prefix frontend ci
 ## 编码规范
 
 - Python 目标版本 3.12，使用 `ruff format` 统一格式，`ruff check` 检查规则见 `pyproject.toml`。
-- 核心包（`analysis_agent/`、`cli/`、`workbench/`、`config.py`、`main.py`、`classifier.py`、`video_processor.py`）纳入 `mypy` 检查；新增公共函数应提供类型标注和必要的 docstring。
+- 核心包（`analysis_agent/`、`cli/`、`workbench/`、`config.py`、`main.py`）纳入 `mypy` 检查；新增公共函数应提供类型标注和必要的 docstring。
 - 前端使用 TypeScript 严格模式（`tsc --noEmit`）和 ESLint 检查；组件保持函数式写法。
 - 不在代码或文档中提交 API Key、Cookie、运行数据等敏感信息；本地配置放在被忽略的 `config.ini` 或环境变量中。
 - 文档统一放在 `docs/`，新增文档请同步更新 `docs/README.md` 索引。

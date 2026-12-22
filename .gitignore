@@ -15,6 +15,10 @@ logs/
 config.ini
 _check_*.json
 
+# 微信 PC 坐标校准产物（仓库默认配置在 scrapers/wechat/resources/）
+/config.wechat_pc.json
+/config.wechat_pc_417.json
+
 # Ad-hoc local scratch tests (tracked tests live in tests/)
 /test_*.py
 /*_test.py

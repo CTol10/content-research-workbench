@@ -1651,7 +1651,7 @@ def test_agent_resume_keeps_retrying_failed_transcription(setup_agent, tmp_path,
 
     import config
     import main
-    import video_processor
+    from analysis_agent import video_processor
     from scrapers.toutiao import ToutiaoScraper
 
     agent, _ = setup_agent

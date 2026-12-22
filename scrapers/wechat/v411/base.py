@@ -16,6 +16,7 @@ import pyautogui
 from PIL import Image, ImageChops, ImageStat
 
 import config
+from scrapers.wechat.config_paths import CONFIG_411_FILENAME, resolve_path
 from scrapers.wechat.ocr import WechatOcr
 from scrapers.wechat.v411.window_manager import WechatWindowManager, WindowRect
 
@@ -24,9 +25,6 @@ logger = logging.getLogger(__name__)
 # Disable pyautogui failsafe pause (we handle our own safety)
 pyautogui.PAUSE = 0.1
 pyautogui.FAILSAFE = False
-
-# Default config file path
-_WECHAT_PC_CONFIG = config.BASE_DIR / "config.wechat_pc.json"
 
 
 class WechatPcBaseScraper(ABC):
@@ -152,14 +150,15 @@ class WechatPcBaseScraper(ABC):
     # ── Profile loading ──────────────────────────────────────────
 
     def _load_profile(self) -> dict:
-        """Load layout profile from config.wechat_pc.json."""
-        if not _WECHAT_PC_CONFIG.exists():
-            logger.warning(f"[{self.platform_name}] Config not found: {_WECHAT_PC_CONFIG}")
+        """Load layout profile from the WeChat config (override or bundled default)."""
+        config_path = resolve_path(CONFIG_411_FILENAME)
+        if config_path is None:
+            logger.warning(f"[{self.platform_name}] Config not found: {CONFIG_411_FILENAME}")
             self._profile_name = "default"
             return {}
 
         try:
-            data = json.loads(_WECHAT_PC_CONFIG.read_text(encoding="utf-8"))
+            data = json.loads(config_path.read_text(encoding="utf-8"))
             profile_name = data.get("active_profile", "wechat_pc_default_125")
             self._profile_name = profile_name
             return data.get("profiles", {}).get(profile_name, {})

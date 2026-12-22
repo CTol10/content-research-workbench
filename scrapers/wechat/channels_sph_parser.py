@@ -193,7 +193,7 @@ class ChannelsSphParser:
     def __init__(self, cookie: str = "", video_processor=None):
         self.cookie = cookie
         try:
-            from video_processor import VideoProcessor
+            from analysis_agent.video_processor import VideoProcessor
 
             self.vp = video_processor or VideoProcessor()
         except Exception as e:

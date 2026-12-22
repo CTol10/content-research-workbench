@@ -5,9 +5,9 @@ import re
 from collections import Counter
 
 import config
+from analysis_agent.classifier import _extract_json_object
 from analysis_agent.model_http import post_json
 from analysis_agent.settings import encode
-from classifier import _extract_json_object
 
 
 def chat(system: str, data: dict) -> dict:

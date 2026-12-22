@@ -88,7 +88,6 @@ HEADLESS_UA = (
 )
 
 # === WeChat PC Desktop Configuration ===
-WECHAT_PC_CONFIG_PATH = BASE_DIR / "config.wechat_pc.json"
 WECHAT_PC_DEBUG_DIR = OUTPUT_DIR / "debug" / "wechat_pc"
 
 

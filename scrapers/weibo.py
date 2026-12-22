@@ -286,7 +286,7 @@ class WeiboScraper(BaseScraper):
                 f.write(body)
             logger.info(f"[weibo] Playback downloaded: {len(body) / 1024 / 1024:.1f} MB")
 
-            from video_processor import VideoProcessor
+            from analysis_agent.video_processor import VideoProcessor
 
             vp = VideoProcessor()
 

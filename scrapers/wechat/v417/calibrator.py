@@ -19,7 +19,6 @@ from datetime import UTC, datetime
 
 import pyautogui
 
-import config
 from scrapers.wechat.calibration import (
     STEPS_V417,
     CalibrationOverlay,
@@ -27,11 +26,12 @@ from scrapers.wechat.calibration import (
     validate_point,
     validate_region,
 )
+from scrapers.wechat.config_paths import CONFIG_417_FILENAME, override_path, resolve_path
 from scrapers.wechat.v417.window_manager import WechatWindowManagerV417
 
 logger = logging.getLogger(__name__)
 
-_CALIBRATION_CONFIG = config.BASE_DIR / "config.wechat_pc_417.json"
+_CALIBRATION_CONFIG = override_path(CONFIG_417_FILENAME)
 
 VK_F5 = 0x74
 VK_F8 = 0x77
@@ -363,9 +363,10 @@ class WechatCalibratorV417:
         main_rect = self._window_mgr.get_main_rect()
 
         existing = {}
-        if _CALIBRATION_CONFIG.exists():
+        existing_path = resolve_path(CONFIG_417_FILENAME)
+        if existing_path is not None:
             try:
-                existing = json.loads(_CALIBRATION_CONFIG.read_text(encoding="utf-8"))
+                existing = json.loads(existing_path.read_text(encoding="utf-8"))
             except Exception:
                 existing = {}
 

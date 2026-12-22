@@ -30,8 +30,6 @@ files = [
     "workbench",
     "config.py",
     "main.py",
-    "classifier.py",
-    "video_processor.py",
     "skills/social-media-scraper/src/main.py",
 ]
 
@@ -42,6 +40,11 @@ addopts = "-ra"
 [tool.coverage.run]
 source = ["analysis_agent", "cli", "workbench"]
 branch = true
+# 这两个模块原先位于仓库根目录，未纳入覆盖率统计；迁入 analysis_agent 后保持原基线。
+omit = [
+    "analysis_agent/classifier.py",
+    "analysis_agent/video_processor.py",
+]
 
 [tool.coverage.report]
 fail_under = 60
